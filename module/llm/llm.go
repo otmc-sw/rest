@@ -9,7 +9,8 @@
 //
 //	POST /llm/generate          generic prompt+content completion
 //	POST /llm/generate-document  document generation from a short prompt
-//	POST /llm/format/:id        reformat content against a resolved template
+//	POST /llm/format          reformat content against a template sent in the body
+//	POST /llm/format/:id      reformat content against a template resolved by Config.TemplateResolver
 //	GET  /llm/config            status probe
 //	GET  /llm/test              connection test
 //	POST /llm/reload            reload provider settings from module_settings
@@ -73,9 +74,10 @@ You are a helpful AI Document Formatter Assistant. Reformats the given content t
 `
 )
 
-// TemplateResolver loads the template content used by POST /llm/format/:id.
-// The host application injects it (e.g. to read its own templates table);
-// when nil the endpoint answers 503.
+// TemplateResolver loads the template content used by POST /llm/format/:id
+// when the request body does not carry a template. The host application
+// injects it (e.g. to read its own templates table); when nil the :id
+// endpoint answers 503 unless the body supplies the template.
 type TemplateResolver func(ctx context.Context, id uint64) (string, error)
 
 // Config customizes the LLM module. A nil *Config in app.Config.Modules
@@ -87,7 +89,8 @@ type Config struct {
 	FormatterTemplate string
 
 	// TemplateResolver resolves the :id path parameter of /llm/format/:id
-	// into template text. Required for that endpoint only.
+	// into template text. Only needed when the request body omits the
+	// template; POST /llm/format always takes it from the body.
 	TemplateResolver TemplateResolver
 
 	// LogFile receives request/response logs. Default "data/logs/llm.log";
@@ -170,6 +173,7 @@ func (m *Module) Setup(app *fiber.App, prefix string, mgr *store.Manager) error 
 	api := app.Group(prefix)
 	api.Post("/llm/generate", m.Generate)
 	api.Post("/llm/generate-document", m.GenerateDocument)
+	api.Post("/llm/format", m.FormatDocument)
 	api.Post("/llm/format/:id", m.FormatDocument)
 	api.Get("/llm/config", m.Config)
 	api.Get("/llm/test", m.Test)

@@ -38,9 +38,10 @@ type GenerateDocumentResponse struct {
 }
 
 type FormatDocumentRequest struct {
-	DocID   *int64  `json:"doc_id"`
-	Title   *string `json:"title"`
-	Content string  `json:"content"`
+	DocID    *int64  `json:"doc_id"`
+	Title    *string `json:"title"`
+	Content  string  `json:"content"`
+	Template string  `json:"template"`
 }
 
 type FormatDocumentResponse struct {
@@ -150,8 +151,9 @@ func (m *Module) GenerateDocument(c *fiber.Ctx) error {
 		Respond()
 }
 
-// FormatDocument reformats content against the template resolved by
-// Config.TemplateResolver for the :id path parameter.
+// FormatDocument reformats content against the template supplied in the
+// request body. When the body carries no template, it falls back to the
+// template resolved by Config.TemplateResolver for the :id path parameter.
 func (m *Module) FormatDocument(c *fiber.Ctx) error {
 	return rest.
 		Create[FormatDocumentRequest, struct{}, struct{}, FormatDocumentResponse](apphandlers.FiberContext{Ctx: c}).
@@ -164,13 +166,22 @@ func (m *Module) FormatDocument(c *fiber.Ctx) error {
 			if err != nil {
 				return nil, rest.ServiceUnavailable("LLM is not available", err)
 			}
-			if m.cfg.TemplateResolver == nil {
-				return nil, rest.ServiceUnavailable("No template resolver configured", errors.New("template resolver is nil"))
-			}
 
-			templateID, err := strconv.ParseUint(fmt.Sprint(id), 10, 64)
-			if err != nil {
-				return nil, rest.BadRequest("Invalid template id", err)
+			templateContent := req.Template
+			if templateContent == "" {
+				if m.cfg.TemplateResolver == nil {
+					return nil, rest.ServiceUnavailable("No template resolver configured", errors.New("template resolver is nil"))
+				}
+
+				templateID, err := strconv.ParseUint(fmt.Sprint(id), 10, 64)
+				if err != nil {
+					return nil, rest.BadRequest("Invalid template id", err)
+				}
+
+				templateContent, err = m.cfg.TemplateResolver(ctx.Context(), templateID)
+				if err != nil {
+					return nil, rest.InternalError("Failed to load template", err)
+				}
 			}
 
 			m.logger.Info("🎨 Document format request received:")
@@ -181,12 +192,7 @@ func (m *Module) FormatDocument(c *fiber.Ctx) error {
 				m.logger.Info("   Title: %s", *req.Title)
 			}
 			m.logger.Info("   Content length: %d chars", len(req.Content))
-			m.logger.Info("   Template ID: %d", templateID)
-
-			templateContent, err := m.cfg.TemplateResolver(ctx.Context(), templateID)
-			if err != nil {
-				return nil, rest.InternalError("Failed to load template", err)
-			}
+			m.logger.Info("   Template length: %d chars", len(templateContent))
 
 			promptText := render(m.cfg.FormatterTemplate, "template", templateContent)
 			promptText = render(promptText, "content", req.Content)
