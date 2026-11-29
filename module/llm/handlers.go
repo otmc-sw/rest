@@ -233,7 +233,12 @@ func (m *Module) Test(c *fiber.Ctx) error {
 			if err != nil {
 				return nil, rest.ServiceUnavailable("LLM is not available", err)
 			}
-			response, _ := client.Generate(context.Background(), "Reply with 'OK' if you received this message.")
+			
+			response, err := client.Generate(context.Background(), "Reply with 'OK' if you received this message.")
+			if err != nil {
+				m.logger.Error("❌ LLM connection test failed: %v", err)
+				return nil, rest.InternalError("LLM connection test failed", err)
+			}
 			return TestResponse{Message: response}, nil
 		}).
 		Respond()
