@@ -93,7 +93,7 @@ func (m *Module) Name() string { return "migration" }
 
 // Models exposes the shared module_settings table (group "backup") through
 // the generated CRUD API.
-func (m *Module) Models() []any { return []any{&module.ModuleSetting{}} }
+func (m *Module) Models() []any { return []any{&module.Setting{}} }
 
 // Setup wires the store, starts the backup scheduler and mounts the routes.
 func (m *Module) Setup(app *fiber.App, prefix string, mgr *store.Manager) error {
