@@ -36,6 +36,7 @@ import (
 	"github.com/otmc-sw/rest/app/handlers"
 	"github.com/otmc-sw/rest/app/schema"
 	"github.com/otmc-sw/rest/app/store"
+	"github.com/otmc-sw/rest/module"
 )
 
 // HandlerFunc is a function that registers custom routes on the Fiber app.
@@ -67,6 +68,10 @@ type Config struct {
 	// FileLog writes logs to the given file path; parent directories are
 	// created automatically. Empty keeps console-only logging.
 	FileLog string
+
+	// Modules enables built-in OTMC modules (LLM, database migration/backup).
+	// Each module mounts its own REST routes under APIPrefix.
+	Modules Modules
 }
 
 // DatabaseConfig describes the database connection.
@@ -83,6 +88,7 @@ type App struct {
 	store    *store.Manager
 	schema   []*schema.Model
 	handlers []HandlerFunc
+	modules  []module.Module
 }
 
 // Standard CLI flags parsed by Runner: -P production mode, -d debug, -p port.
@@ -192,7 +198,25 @@ func (a *App) Runner() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	logger.Info("⏳ Shutting down server...")
-	return a.fiber.ShutdownWithContext(ctx)
+	if err := a.fiber.ShutdownWithContext(ctx); err != nil {
+		a.shutdownModules()
+		return err
+	}
+	a.shutdownModules()
+	return nil
+}
+
+// shutdownModules stops every enabled module. Safe to call multiple times.
+func (a *App) shutdownModules() {
+	for _, m := range a.modules {
+		m.Shutdown()
+	}
+}
+
+// Shutdown stops the modules started during initialization. It is called
+// automatically by Runner on exit; exposed for tests and embedded use.
+func (a *App) Shutdown() {
+	a.shutdownModules()
 }
 
 // Prepare creates InitialDirs and configures file logging before anything else
@@ -261,6 +285,26 @@ func (a *App) Initializer() error {
 		}
 	}
 
+	// Instantiate enabled modules and migrate their models before initial
+	// data loads, so module tables exist when InitialData SQL runs and their
+	// repositories are picked up by RegisterRoutes below.
+	a.modules = a.cfg.Modules.enabled()
+	if len(a.modules) > 0 {
+		logger.Info("🧩 %d module(s) enabled.", len(a.modules))
+		models, err := moduleModels(a.modules)
+		if err != nil {
+			return err
+		}
+		if len(models) > 0 {
+			if err := mgr.Register(models...); err != nil {
+				return err
+			}
+			for _, model := range models {
+				logger.Info("✅ Module table %s ready.", model.Table)
+			}
+		}
+	}
+
 	// Load initial data if configured
 	if a.cfg.InitialData != "" {
 		if err := a.InitialDataLoader(mgr); err != nil {
@@ -304,6 +348,16 @@ func (a *App) Initializer() error {
 			handler(a.fiber, a.cfg.APIPrefix, mgr)
 		}
 		logger.Info("✅ Custom handlers registered.")
+	}
+
+	// Setup modules after custom handlers so module routes can rely on the
+	// store being fully wired; module models were already migrated above.
+	for _, m := range a.modules {
+		logger.Info("🧩 Setting up module: %s", m.Name())
+		if err := m.Setup(a.fiber, a.cfg.APIPrefix, mgr); err != nil {
+			a.shutdownModules()
+			return fmt.Errorf("otmc: setup module %s: %w", m.Name(), err)
+		}
 	}
 
 	// Serve the built frontend last so API and custom routes always win.
