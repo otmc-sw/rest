@@ -109,6 +109,7 @@ func (m *Manager) Register(models ...*schema.Model) error {
 	// Phase 1: declare all table names and create repositories.
 	for _, model := range models {
 		repo := NewRepository(m.DB, model)
+		repo.mgr = m
 		m.namer.tables[model.Name] = model.Table
 		m.repos = append(m.repos, repo)
 		m.byModel[model.GoType] = repo

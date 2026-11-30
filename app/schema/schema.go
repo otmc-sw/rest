@@ -39,9 +39,11 @@ type Field struct {
 // Relation describes an association to another registered model.
 type Relation struct {
 	Name      string // Go field name, e.g. "Role"
+	JSONName  string // JSON property name, e.g. "roles"
 	Type      reflect.Type
 	Kind      string // "belongs_to" | "has_many" | "has_one"
 	ForeignKey string // column on this model holding the FK, if any
+	Preload   bool   // otmc:"preload" — auto-preload on reads
 }
 
 // Model is the parsed metadata of one registered Go struct.
@@ -117,19 +119,11 @@ func parseFields(t reflect.Type, m *Model, prefix string) {
 
 		// Associations: struct kinds other than time.Time / sql.Null* are relations.
 		if kind == reflect.Struct && ft != timeType && !isSQLNull(ft) {
-			m.Relations = append(m.Relations, &Relation{
-				Name: sf.Name,
-				Type: ft,
-				Kind: relationKind(sf, kind, t),
-			})
+			m.Relations = append(m.Relations, newRelation(sf, ft, jsonName, relationKind(sf, kind, t), otmcTag))
 			continue
 		}
 		if kind == reflect.Slice && ft.Elem().Kind() == reflect.Struct {
-			m.Relations = append(m.Relations, &Relation{
-				Name: sf.Name,
-				Type: ft.Elem(),
-				Kind: "has_many",
-			})
+			m.Relations = append(m.Relations, newRelation(sf, ft.Elem(), jsonName, "has_many", otmcTag))
 			continue
 		}
 
@@ -169,6 +163,22 @@ func parseFields(t reflect.Type, m *Model, prefix string) {
 		m.ByJSON[f.JSONName] = f
 		m.ByDB[f.DBName] = f
 	}
+}
+
+func newRelation(sf reflect.StructField, ft reflect.Type, jsonName, kind, otmcTag string) *Relation {
+	if jsonName == "" {
+		jsonName = Snake(sf.Name)
+	}
+	rel := &Relation{
+		Name:     sf.Name,
+		JSONName: jsonName,
+		Type:     ft,
+		Kind:     kind,
+	}
+	if otmcTag != "" && otmcTag != "-" && otmcTag != "ignore" {
+		rel.Preload = has(parseDirectives(otmcTag), "preload")
+	}
+	return rel
 }
 
 func relationKind(sf reflect.StructField, kind reflect.Kind, owner reflect.Type) string {

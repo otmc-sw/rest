@@ -42,6 +42,7 @@ type PageResult struct {
 type Repository struct {
 	db    *gorm.DB
 	model *schema.Model
+	mgr   *Manager
 }
 
 func NewRepository(db *gorm.DB, model *schema.Model) *Repository {
@@ -91,6 +92,7 @@ func (r *Repository) List(ctx context.Context, q Query) (*PageResult, error) {
 		findQ = findQ.Order(r.model.Primary.DBName + " ASC")
 	}
 
+	findQ = r.withPreloads(findQ)
 	slice := reflect.New(reflect.SliceOf(r.model.GoType))
 	if res := findQ.Find(slice.Interface()); res.Error != nil {
 		return nil, res.Error
@@ -110,7 +112,7 @@ func (r *Repository) List(ctx context.Context, q Query) (*PageResult, error) {
 // Get returns one record by primary key.
 func (r *Repository) Get(ctx context.Context, id any) (any, error) {
 	inst := r.newInstance()
-	if res := r.base(ctx).Where(r.pkCond(), id).First(inst); res.Error != nil {
+	if res := r.withPreloads(r.base(ctx)).Where(r.pkCond(), id).First(inst); res.Error != nil {
 		return nil, res.Error
 	}
 	return inst, nil
@@ -119,7 +121,8 @@ func (r *Repository) Get(ctx context.Context, id any) (any, error) {
 // Create validates and inserts a record decoded from JSON.
 func (r *Repository) Create(ctx context.Context, body []byte) (any, error) {
 	inst := r.newInstance()
-	if err := json.Unmarshal(body, inst); err != nil {
+	scalar, rels := splitRelations(r.model, body)
+	if err := json.Unmarshal(scalar, inst); err != nil {
 		return nil, fmt.Errorf("invalid request body: %w", err)
 	}
 	if err := r.applyTransforms(inst); err != nil {
@@ -134,6 +137,10 @@ func (r *Repository) Create(ctx context.Context, body []byte) (any, error) {
 	if res := r.base(ctx).Create(inst); res.Error != nil {
 		return nil, res.Error
 	}
+	if err := r.applyRelations(ctx, inst, rels); err != nil {
+		return nil, err
+	}
+	r.preloadInstance(ctx, inst)
 	return inst, nil
 }
 
@@ -143,7 +150,8 @@ func (r *Repository) Update(ctx context.Context, id any, body []byte) (any, erro
 	if err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(body, existing); err != nil {
+	scalar, rels := splitRelations(r.model, body)
+	if err := json.Unmarshal(scalar, existing); err != nil {
 		return nil, fmt.Errorf("invalid request body: %w", err)
 	}
 	r.setPrimary(existing, id)
@@ -159,6 +167,10 @@ func (r *Repository) Update(ctx context.Context, id any, body []byte) (any, erro
 	if res := r.base(ctx).Save(existing); res.Error != nil {
 		return nil, res.Error
 	}
+	if err := r.applyRelations(ctx, existing, rels); err != nil {
+		return nil, err
+	}
+	r.preloadInstance(ctx, existing)
 	return existing, nil
 }
 
@@ -176,6 +188,13 @@ func (r *Repository) patchRecord(ctx context.Context, id any, raw map[string]jso
 	existing, err := r.Get(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+	var rels []relationInput
+	for key, val := range raw {
+		if rel := r.relationByKey(key); rel != nil {
+			rels = append(rels, relationInput{rel: rel, raw: val})
+			delete(raw, key)
+		}
 	}
 	ev := reflect.ValueOf(existing).Elem()
 	for key, val := range raw {
@@ -219,6 +238,10 @@ func (r *Repository) patchRecord(ctx context.Context, id any, raw map[string]jso
 	if res := r.base(ctx).Save(existing); res.Error != nil {
 		return nil, res.Error
 	}
+	if err := r.applyRelations(ctx, existing, rels); err != nil {
+		return nil, err
+	}
+	r.preloadInstance(ctx, existing)
 	return existing, nil
 }
 
