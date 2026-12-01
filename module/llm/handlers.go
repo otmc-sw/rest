@@ -72,7 +72,7 @@ func preview(s string, n int) string {
 // Generate runs the editor template against request content.
 func (m *Module) Generate(c *fiber.Ctx) error {
 	return rest.
-		Create[GenerateRequest, struct{}, struct{}, GenerateResponse](apphandlers.FiberContext{Ctx: c}).
+		Create[GenerateRequest, struct{}, GenerateResponse, GenerateResponse](apphandlers.FiberContext{Ctx: c}).
 		Bind().
 		Validate(func(req GenerateRequest) error {
 			return rest.Validator().Required(req.Type).Required(req.Content).Process()
@@ -116,7 +116,7 @@ func (m *Module) Generate(c *fiber.Ctx) error {
 // GenerateDocument builds a full document from a short prompt.
 func (m *Module) GenerateDocument(c *fiber.Ctx) error {
 	return rest.
-		Create[GenerateDocumentRequest, struct{}, struct{}, GenerateDocumentResponse](apphandlers.FiberContext{Ctx: c}).
+		Create[GenerateDocumentRequest, struct{}, GenerateDocumentResponse, GenerateDocumentResponse](apphandlers.FiberContext{Ctx: c}).
 		Bind().
 		Validate(func(req GenerateDocumentRequest) error {
 			return rest.Validator().Required(req.Prompt).Process()
@@ -156,7 +156,7 @@ func (m *Module) GenerateDocument(c *fiber.Ctx) error {
 // template resolved by Config.TemplateResolver for the :id path parameter.
 func (m *Module) FormatDocument(c *fiber.Ctx) error {
 	return rest.
-		Create[FormatDocumentRequest, struct{}, struct{}, FormatDocumentResponse](apphandlers.FiberContext{Ctx: c}).
+		Create[FormatDocumentRequest, struct{}, FormatDocumentResponse, FormatDocumentResponse](apphandlers.FiberContext{Ctx: c}).
 		Bind().
 		Validate(func(req FormatDocumentRequest) error {
 			return rest.Validator().Required(req.Content).Process()
@@ -227,7 +227,7 @@ func (m *Module) Config(c *fiber.Ctx) error {
 // Test pings the provider with a trivial prompt.
 func (m *Module) Test(c *fiber.Ctx) error {
 	return rest.
-		Get[struct{}, struct{}, struct{}, TestResponse](apphandlers.FiberContext{Ctx: c}).
+		Get[struct{}, struct{}, TestResponse, TestResponse](apphandlers.FiberContext{Ctx: c}).
 		Exec(func(ctx rest.Context, req struct{}, params struct{}, id any) (any, error) {
 			client, err := m.requireClient()
 			if err != nil {
