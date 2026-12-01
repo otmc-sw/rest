@@ -6,9 +6,12 @@
 package app
 
 import (
+	"bytes"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -186,6 +189,69 @@ func TestCRUDLifecycle(t *testing.T) {
 	resp, b = do(t, app, "GET", "/api/test_user/1", "")
 	if resp.StatusCode != 404 {
 		t.Fatalf("get deleted: %d %s", resp.StatusCode, b)
+	}
+}
+
+func TestUploadFile(t *testing.T) {
+	uploadDir := filepath.Join(t.TempDir(), "uploads")
+	app := New(Config{
+		Name:      "Upload App",
+		UploadDir: uploadDir,
+		Database:  DatabaseConfig{Driver: "sqlite", DSN: filepath.Join(t.TempDir(), "test.db")},
+	})
+	if err := app.Initializer(); err != nil {
+		t.Fatalf("Initializer: %v", err)
+	}
+	t.Cleanup(func() { app.Store().Close() })
+
+	var body bytes.Buffer
+	w := multipart.NewWriter(&body)
+	fw, err := w.CreateFormFile("file", "hello.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fw.Write([]byte("hello world")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest("POST", "/api/upload/file", &body)
+	req.Header.Set("Content-Type", w.FormDataContentType())
+	resp, err := app.Fiber().Test(req, -1)
+	if err != nil {
+		t.Fatalf("upload: %v", err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != 201 {
+		t.Fatalf("upload status: %d %s", resp.StatusCode, b)
+	}
+
+	got, err := os.ReadFile(filepath.Join(uploadDir, "hello.txt"))
+	if err != nil {
+		t.Fatalf("read uploaded file: %v", err)
+	}
+	if string(got) != "hello world" {
+		t.Fatalf("uploaded content: %q", got)
+	}
+
+	// dir traversal is rejected
+	var body2 bytes.Buffer
+	w2 := multipart.NewWriter(&body2)
+	fw2, _ := w2.CreateFormFile("file", "x.txt")
+	fw2.Write([]byte("x"))
+	w2.Close()
+	req2 := httptest.NewRequest("POST", "/api/upload/file?dir=../../etc", &body2)
+	req2.Header.Set("Content-Type", w2.FormDataContentType())
+	resp2, err := app.Fiber().Test(req2, -1)
+	if err != nil {
+		t.Fatalf("upload2: %v", err)
+	}
+	defer resp2.Body.Close()
+	if resp2.StatusCode != 400 {
+		t.Fatalf("traversal status: %d", resp2.StatusCode)
 	}
 }
 

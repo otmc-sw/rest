@@ -69,6 +69,14 @@ type Config struct {
 	// created automatically. Empty keeps console-only logging.
 	FileLog string
 
+	// UploadDir is the destination directory of the built-in
+	// POST {APIPrefix}/upload/file endpoint. Default "data/uploads".
+	// Files are stored under it with no size or content-type checks.
+	UploadDir string
+	// BodyLimit caps the request body size in bytes (Fiber default is 4MB,
+	// too small for file uploads). Default 1GB.
+	BodyLimit int
+
 	// Modules enables built-in OTMC modules (LLM, database migration/backup).
 	// Each module mounts its own REST routes under APIPrefix.
 	Modules Modules
@@ -131,6 +139,9 @@ func New(cfg Config) *App {
 	}
 	if cfg.Name == "" {
 		cfg.Name = "OTMC Application"
+	}
+	if cfg.BodyLimit <= 0 {
+		cfg.BodyLimit = 1 << 30 // 1GB
 	}
 	return &App{cfg: cfg}
 }
@@ -315,6 +326,7 @@ func (a *App) Initializer() error {
 	logger.Info("🧩 Initializing web server...")
 	a.fiber = fiber.New(fiber.Config{
 		AppName:      a.cfg.Name,
+		BodyLimit:    a.cfg.BodyLimit,
 		IdleTimeout:  30 * time.Second,
 		ReadTimeout:  15 * time.Second,
 		WriteTimeout: 15 * time.Second,
@@ -349,6 +361,10 @@ func (a *App) Initializer() error {
 		}
 		logger.Info("✅ Custom handlers registered.")
 	}
+
+	// Built-in file upload endpoint; mounted after custom handlers so apps
+	// can override it via RegisterHandlers.
+	handlers.UploadRegister(a.fiber, a.cfg.APIPrefix, a.cfg.UploadDir)
 
 	// Setup modules after custom handlers so module routes can rely on the
 	// store being fully wired; module models were already migrated above.
