@@ -70,7 +70,7 @@ type Config struct {
 	FileLog string
 
 	// UploadDir is the destination directory of the built-in
-	// POST {APIPrefix}/upload/file endpoint. Default "data/uploads".
+	// POST {APIPrefix}/file/upload endpoint. Default "data/uploads".
 	// Files are stored under it with no size or content-type checks.
 	UploadDir string
 	// BodyLimit caps the request body size in bytes (Fiber default is 4MB,
@@ -364,7 +364,7 @@ func (a *App) Initializer() error {
 
 	// Built-in file upload endpoint; mounted after custom handlers so apps
 	// can override it via RegisterHandlers.
-	handlers.UploadRegister(a.fiber, a.cfg.APIPrefix, a.cfg.UploadDir)
+	handlers.FileUploadRegister(a.fiber, a.cfg.APIPrefix, a.cfg.UploadDir)
 
 	// Setup modules after custom handlers so module routes can rely on the
 	// store being fully wired; module models were already migrated above.

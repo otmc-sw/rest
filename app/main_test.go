@@ -217,7 +217,7 @@ func TestUploadFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	req := httptest.NewRequest("POST", "/api/upload/file", &body)
+	req := httptest.NewRequest("POST", "/api/file/upload", &body)
 	req.Header.Set("Content-Type", w.FormDataContentType())
 	resp, err := app.Fiber().Test(req, -1)
 	if err != nil {
@@ -243,7 +243,7 @@ func TestUploadFile(t *testing.T) {
 	fw2, _ := w2.CreateFormFile("file", "x.txt")
 	fw2.Write([]byte("x"))
 	w2.Close()
-	req2 := httptest.NewRequest("POST", "/api/upload/file?dir=../../etc", &body2)
+	req2 := httptest.NewRequest("POST", "/api/file/upload?dir=../../etc", &body2)
 	req2.Header.Set("Content-Type", w2.FormDataContentType())
 	resp2, err := app.Fiber().Test(req2, -1)
 	if err != nil {

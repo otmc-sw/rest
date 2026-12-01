@@ -14,9 +14,9 @@ import (
 	"github.com/otmc-sw/rest/pipeline"
 )
 
-// UploadRegister mounts the built-in file upload endpoint:
+// FileUploadRegister mounts the built-in file upload endpoint:
 //
-//	POST {prefix}/upload/file
+//	POST {prefix}/file/upload
 //
 // The request must be multipart/form-data with a "file" field. An optional
 // "dir" query parameter selects a subdirectory under dir. Files are stored
@@ -25,14 +25,14 @@ import (
 //
 // It is registered after custom handlers so applications can override the
 // route via RegisterHandlers.
-func UploadRegister(app *fiber.App, prefix string, dir string) {
+func FileUploadRegister(app *fiber.App, prefix string, dir string) {
 	if dir == "" {
 		dir = "data/uploads"
 	}
 	base := filepath.Clean(dir)
 	prefix = strings.TrimSuffix(prefix, "/")
 
-	app.Post(prefix+"/upload/file", func(c *fiber.Ctx) error {
+	app.Post(prefix+"/file/upload", func(c *fiber.Ctx) error {
 		dest := base
 		if sub := c.Query("dir"); sub != "" {
 			// Keep the upload inside base; reject traversal attempts.
