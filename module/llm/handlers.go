@@ -9,7 +9,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/gofiber/fiber/v2"
@@ -18,48 +17,26 @@ import (
 	apphandlers "github.com/otmc-sw/rest/app/handlers"
 )
 
-type GenerateRequest struct {
-	Type        string `json:"type"`
-	Instruction string `json:"prompt"`
-	Content     string `json:"content"`
+// Request is the unified body accepted by all LLM endpoints. Each handler
+// reads only the fields relevant to its operation.
+type Request struct {
+	Type        string  `json:"type"`
+	Instruction string  `json:"prompt"`
+	Content     string  `json:"content"`
+	Template    string  `json:"template"`
+	TemplateID  *uint64 `json:"template_id"`
+	DocID       *int64  `json:"doc_id"`
+	Title       *string `json:"title"`
 }
 
-type GenerateResponse struct {
-	Type     string `json:"type"`
-	Response string `json:"response"`
-}
-
-type GenerateDocumentRequest struct {
-	Prompt string `json:"prompt"`
-}
-
-type GenerateDocumentResponse struct {
-	Content string `json:"content"`
-}
-
-type FormatDocumentRequest struct {
-	DocID    *int64  `json:"doc_id"`
-	Title    *string `json:"title"`
-	Content  string  `json:"content"`
-	Template string  `json:"template"`
-}
-
-type FormatDocumentResponse struct {
-	Content string `json:"content"`
-}
-
-type TestResponse struct {
-	Message string `json:"message"`
-}
-
-type StatusResponse struct {
-	Status string `json:"status"`
-}
-
-type ReloadResponse struct {
-	Status   string `json:"status"`
-	Message  string `json:"message"`
-	Provider string `json:"provider"`
+// Response is the unified body returned by all LLM endpoints.
+type Response struct {
+	Type     string `json:"type,omitempty"`
+	Response string `json:"response,omitempty"`
+	Content  string `json:"content,omitempty"`
+	Status   string `json:"status,omitempty"`
+	Message  string `json:"message,omitempty"`
+	Provider string `json:"provider,omitempty"`
 }
 
 func preview(s string, n int) string {
@@ -69,15 +46,15 @@ func preview(s string, n int) string {
 	return s
 }
 
-// Generate runs the editor template against request content.
-func (m *Module) Generate(c *fiber.Ctx) error {
+// Improve runs the editor template against request content.
+func (m *Module) Improve(c *fiber.Ctx) error {
 	return rest.
-		Create[GenerateRequest, struct{}, GenerateResponse, GenerateResponse](apphandlers.FiberContext{Ctx: c}).
+		Create[Request, struct{}, Response, Response](apphandlers.FiberContext{Ctx: c}).
 		Bind().
-		Validate(func(req GenerateRequest) error {
+		Validate(func(req Request) error {
 			return rest.Validator().Required(req.Type).Required(req.Content).Process()
 		}).
-		Exec(func(ctx rest.Context, req GenerateRequest, params struct{}, id any) (any, error) {
+		Exec(func(ctx rest.Context, req Request, params struct{}, id any) (any, error) {
 			client, err := m.requireClient()
 			if err != nil {
 				return nil, rest.ServiceUnavailable("LLM is not available", err)
@@ -105,7 +82,7 @@ func (m *Module) Generate(c *fiber.Ctx) error {
 			m.logger.Info("   Response length: %d chars", len(response))
 			m.logger.Info("   Response preview: \n%s", preview(response, 800))
 
-			return GenerateResponse{
+			return Response{
 				Type:     req.Type,
 				Response: response,
 			}, nil
@@ -113,25 +90,25 @@ func (m *Module) Generate(c *fiber.Ctx) error {
 		Respond()
 }
 
-// GenerateDocument builds a full document from a short prompt.
-func (m *Module) GenerateDocument(c *fiber.Ctx) error {
+// Generate builds a full document from a short prompt.
+func (m *Module) Generate(c *fiber.Ctx) error {
 	return rest.
-		Create[GenerateDocumentRequest, struct{}, GenerateDocumentResponse, GenerateDocumentResponse](apphandlers.FiberContext{Ctx: c}).
+		Create[Request, struct{}, Response, Response](apphandlers.FiberContext{Ctx: c}).
 		Bind().
-		Validate(func(req GenerateDocumentRequest) error {
-			return rest.Validator().Required(req.Prompt).Process()
+		Validate(func(req Request) error {
+			return rest.Validator().Required(req.Instruction).Process()
 		}).
-		Exec(func(ctx rest.Context, req GenerateDocumentRequest, params struct{}, id any) (any, error) {
+		Exec(func(ctx rest.Context, req Request, params struct{}, id any) (any, error) {
 			client, err := m.requireClient()
 			if err != nil {
 				return nil, rest.ServiceUnavailable("LLM is not available", err)
 			}
 
 			m.logger.Info("📄 Document generation request received:")
-			m.logger.Info("   Prompt length: %d chars", len(req.Prompt))
-			m.logger.Info("   Prompt preview: %s", preview(req.Prompt, 100))
+			m.logger.Info("   Prompt length: %d chars", len(req.Instruction))
+			m.logger.Info("   Prompt preview: %s", preview(req.Instruction, 100))
 
-			promptText := render(m.cfg.GeneratorTemplate, "request", req.Prompt)
+			promptText := render(m.cfg.GeneratorTemplate, "request", req.Instruction)
 
 			m.logger.Info("🚀 Sending document generation request to LLM:")
 			m.logger.Info("   Final prompt: %s", preview(promptText, 800))
@@ -146,22 +123,22 @@ func (m *Module) GenerateDocument(c *fiber.Ctx) error {
 			m.logger.Info("   Response length: %d chars", len(response))
 			m.logger.Info("   Response preview: \n%s", preview(response, 800))
 
-			return GenerateDocumentResponse{Content: response}, nil
+			return Response{Content: response}, nil
 		}).
 		Respond()
 }
 
-// FormatDocument reformats content against the template supplied in the
+// Format reformats content against the template supplied in the
 // request body. When the body carries no template, it falls back to the
-// template resolved by Config.TemplateResolver for the :id path parameter.
-func (m *Module) FormatDocument(c *fiber.Ctx) error {
+// template resolved by Config.TemplateResolver for template_id.
+func (m *Module) Format(c *fiber.Ctx) error {
 	return rest.
-		Create[FormatDocumentRequest, struct{}, FormatDocumentResponse, FormatDocumentResponse](apphandlers.FiberContext{Ctx: c}).
+		Create[Request, struct{}, Response, Response](apphandlers.FiberContext{Ctx: c}).
 		Bind().
-		Validate(func(req FormatDocumentRequest) error {
+		Validate(func(req Request) error {
 			return rest.Validator().Required(req.Content).Process()
 		}).
-		Exec(func(ctx rest.Context, req FormatDocumentRequest, params struct{}, id any) (any, error) {
+		Exec(func(ctx rest.Context, req Request, params struct{}, id any) (any, error) {
 			client, err := m.requireClient()
 			if err != nil {
 				return nil, rest.ServiceUnavailable("LLM is not available", err)
@@ -169,16 +146,11 @@ func (m *Module) FormatDocument(c *fiber.Ctx) error {
 
 			templateContent := req.Template
 			if templateContent == "" {
-				if m.cfg.TemplateResolver == nil {
-					return nil, rest.ServiceUnavailable("No template resolver configured", errors.New("template resolver is nil"))
+				if m.cfg.TemplateResolver == nil || req.TemplateID == nil {
+					return nil, rest.ServiceUnavailable("No template resolver configured or template_id missing", errors.New("template resolver is nil or template_id is nil"))
 				}
 
-				templateID, err := strconv.ParseUint(fmt.Sprint(id), 10, 64)
-				if err != nil {
-					return nil, rest.BadRequest("Invalid template id", err)
-				}
-
-				templateContent, err = m.cfg.TemplateResolver(ctx.Context(), templateID)
+				templateContent, err = m.cfg.TemplateResolver(ctx.Context(), *req.TemplateID)
 				if err != nil {
 					return nil, rest.InternalError("Failed to load template", err)
 				}
@@ -209,7 +181,7 @@ func (m *Module) FormatDocument(c *fiber.Ctx) error {
 			m.logger.Info("✅ Document formatted successfully:")
 			m.logger.Info("   Response length: %d chars", len(response))
 
-			return FormatDocumentResponse{Content: response}, nil
+			return Response{Content: response}, nil
 		}).
 		Respond()
 }
@@ -217,9 +189,9 @@ func (m *Module) FormatDocument(c *fiber.Ctx) error {
 // Config reports module status.
 func (m *Module) Config(c *fiber.Ctx) error {
 	return rest.
-		Get[struct{}, struct{}, StatusResponse, StatusResponse](apphandlers.FiberContext{Ctx: c}).
+		Get[struct{}, struct{}, Response, Response](apphandlers.FiberContext{Ctx: c}).
 		Exec(func(ctx rest.Context, req struct{}, params struct{}, id any) (any, error) {
-			return StatusResponse{Status: "configured"}, nil
+			return Response{Status: "configured"}, nil
 		}).
 		Respond()
 }
@@ -227,19 +199,19 @@ func (m *Module) Config(c *fiber.Ctx) error {
 // Test pings the provider with a trivial prompt.
 func (m *Module) Test(c *fiber.Ctx) error {
 	return rest.
-		Get[struct{}, struct{}, TestResponse, TestResponse](apphandlers.FiberContext{Ctx: c}).
+		Get[struct{}, struct{}, Response, Response](apphandlers.FiberContext{Ctx: c}).
 		Exec(func(ctx rest.Context, req struct{}, params struct{}, id any) (any, error) {
 			client, err := m.requireClient()
 			if err != nil {
 				return nil, rest.ServiceUnavailable("LLM is not available", err)
 			}
-			
+
 			response, err := client.Generate(context.Background(), "Reply with 'OK' if you received this message.")
 			if err != nil {
 				m.logger.Error("❌ LLM connection test failed: %v", err)
 				return nil, rest.InternalError("LLM connection test failed", err)
 			}
-			return TestResponse{Message: response}, nil
+			return Response{Message: response}, nil
 		}).
 		Respond()
 }
@@ -247,7 +219,7 @@ func (m *Module) Test(c *fiber.Ctx) error {
 // Reload rebuilds the client from the persisted settings.
 func (m *Module) Reload(c *fiber.Ctx) error {
 	return rest.
-		Create[struct{}, struct{}, ReloadResponse, ReloadResponse](apphandlers.FiberContext{Ctx: c}).
+		Create[struct{}, struct{}, Response, Response](apphandlers.FiberContext{Ctx: c}).
 		Exec(func(ctx rest.Context, req struct{}, params struct{}, id any) (any, error) {
 			llmConfig, err := m.loadConfig(ctx.Context())
 			if err != nil {
@@ -261,7 +233,7 @@ func (m *Module) Reload(c *fiber.Ctx) error {
 
 			m.setClient(newClient)
 
-			return ReloadResponse{
+			return Response{
 				Status:   "success",
 				Message:  "LLM client reloaded successfully",
 				Provider: llmConfig.Provider,

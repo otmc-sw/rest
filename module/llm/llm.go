@@ -7,13 +7,12 @@
 //
 // Enable it via app.Config.Modules.LLM; the module mounts:
 //
-//	POST /llm/generate          generic prompt+content completion
-//	POST /llm/generate-document  document generation from a short prompt
-//	POST /llm/format          reformat content against a template sent in the body
-//	POST /llm/format/:id      reformat content against a template resolved by Config.TemplateResolver
-//	GET  /llm/config            status probe
-//	GET  /llm/test              connection test
-//	POST /llm/reload            reload provider settings from module_settings
+//	POST /llm/improver      generic prompt+content completion
+//	POST /llm/generator     document generation from a short prompt
+//	POST /llm/formatter     reformat content against a template
+//	GET  /llm/configurator   status probe
+//	GET  /llm/tester         connection test
+//	POST /llm/loader         reload provider settings from module_settings
 //
 // Provider configuration (provider, api keys, models) is stored in the shared
 // module_settings table under group "llm" and can be edited through the
@@ -74,8 +73,9 @@ You are a helpful AI Document Formatter Assistant. Reformats the given content t
 `
 )
 
-// TemplateResolver loads the template content used by POST /llm/format/:id
-// when the request body does not carry a template. The host application
+// TemplateResolver loads the template content used by POST /llm/formatter
+// when the request body does not carry a template but provides template_id.
+// The host application
 // injects it (e.g. to read its own templates table); when nil the :id
 // endpoint answers 503 unless the body supplies the template.
 type TemplateResolver func(ctx context.Context, id uint64) (string, error)
@@ -88,9 +88,9 @@ type Config struct {
 	GeneratorTemplate string
 	FormatterTemplate string
 
-	// TemplateResolver resolves the :id path parameter of /llm/format/:id
+	// TemplateResolver resolves template_id from POST /llm/formatter
 	// into template text. Only needed when the request body omits the
-	// template; POST /llm/format always takes it from the body.
+	// template; POST /llm/formatter always takes it from the body when provided.
 	TemplateResolver TemplateResolver
 
 	// LogFile receives request/response logs. Default "data/logs/llm.log";
@@ -171,13 +171,12 @@ func (m *Module) Setup(app *fiber.App, prefix string, mgr *store.Manager) error 
 	}
 
 	api := app.Group(prefix)
-	api.Post("/llm/generate", m.Generate)
-	api.Post("/llm/generate-document", m.GenerateDocument)
-	api.Post("/llm/format", m.FormatDocument)
-	api.Post("/llm/format/:id", m.FormatDocument)
-	api.Get("/llm/config", m.Config)
-	api.Get("/llm/test", m.Test)
-	api.Post("/llm/reload", m.Reload)
+	api.Post("/llm/improver", m.Improve)
+	api.Post("/llm/generator", m.Generate)
+	api.Post("/llm/formatter", m.Format)
+	api.Get("/llm/configurator", m.Config)
+	api.Get("/llm/tester", m.Test)
+	api.Post("/llm/loader", m.Reload)
 	return nil
 }
 
