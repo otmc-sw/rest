@@ -70,9 +70,19 @@ type Config struct {
 	FileLog string
 
 	// UploadDir is the destination directory of the built-in
-	// POST {APIPrefix}/file/upload endpoint. Default "data/uploads".
+	// POST {APIPrefix}/file/upload endpoint and the root used to resolve
+	// file ids when FileResolver is nil. Default "data/uploads".
 	// Files are stored under it with no size or content-type checks.
 	UploadDir string
+	// FileResolver resolves the ":id" parameter of the built-in file routes
+	// (GET/PUT {APIPrefix}/file/{download,preview,read,update}/:id and
+	// POST {APIPrefix}/file/upload/:id) to an on-disk path — a file path for
+	// the file routes, a directory for uploads. When nil, the id is treated
+	// as a name directly under UploadDir.
+	FileResolver handlers.FileResolver
+	// FileUploadHook runs after each successful POST
+	// {APIPrefix}/file/upload/:id upload; id is the raw route parameter.
+	FileUploadHook handlers.FileUploadHook
 	// BodyLimit caps the request body size in bytes (Fiber default is 4MB,
 	// too small for file uploads). Default 1GB.
 	BodyLimit int
@@ -362,9 +372,9 @@ func (a *App) Initializer() error {
 		logger.Info("✅ Custom handlers registered.")
 	}
 
-	// Built-in file upload endpoint; mounted after custom handlers so apps
-	// can override it via RegisterHandlers.
-	handlers.FileUploadRegister(a.fiber, a.cfg.APIPrefix, a.cfg.UploadDir)
+	// Built-in file endpoints; mounted after custom handlers so apps
+	// can override them via RegisterHandlers.
+	handlers.FileRoutesRegister(a.fiber, a.cfg.APIPrefix, a.cfg.UploadDir, a.cfg.FileResolver, a.cfg.FileUploadHook)
 
 	// Setup modules after custom handlers so module routes can rely on the
 	// store being fully wired; module models were already migrated above.

@@ -1,18 +1,20 @@
 # 🚀 OTMC — Struct-Driven REST Framework
-Migration current BE structure to new structure
+Migration current BE structure to new structure, bỏ sqlc và cách cũ, bạn chỉ cần migrate code sang structure mới
+Không cần quan tâm đến Frontend như thế nào, chỉ cần migrate code sang structure mới
+Không cần quan tâm đến việc migrate database, chỉ cần migrate code sang structure mới và có thể xóa tạo lại database.
 Application cần build theo cấu trúc thư mục:
 
 ```
 app/
 ├── configs/     
-├── core/        // core business logic
+├── core/        // core business logic (nếu có)
 ├── models/
 │   ├── user.go
 │   └── role.go
 ├── db/
 │   ├── user.sql
 │   └── role.sql
-└── handlers/
+└── handlers/  // additional handlers (nếu có)
     └── user.go
 main.go
 go.mod

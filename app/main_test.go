@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -193,7 +194,20 @@ func TestCRUDLifecycle(t *testing.T) {
 }
 
 func TestUploadFile(t *testing.T) {
-	uploadDir := filepath.Join(t.TempDir(), "uploads")
+	// Not t.TempDir: Fiber's SendFile keeps a ~10s fasthttp.FS cache that
+	// locks files on Windows, so immediate removal would fail.
+	uploadDir, err := os.MkdirTemp("", "otmc-upload-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for i := 0; i < 30; i++ {
+			if os.RemoveAll(uploadDir) == nil {
+				return
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+	})
 	app := New(Config{
 		Name:      "Upload App",
 		UploadDir: uploadDir,
@@ -252,6 +266,93 @@ func TestUploadFile(t *testing.T) {
 	defer resp2.Body.Close()
 	if resp2.StatusCode != 400 {
 		t.Fatalf("traversal status: %d", resp2.StatusCode)
+	}
+
+	// upload into a resolved subdirectory: POST /file/upload/:id
+	var body3 bytes.Buffer
+	w3 := multipart.NewWriter(&body3)
+	fw3, _ := w3.CreateFormFile("file", "nested.txt")
+	fw3.Write([]byte("nested content"))
+	w3.Close()
+	req3u := httptest.NewRequest("POST", "/api/file/upload/sub", &body3)
+	req3u.Header.Set("Content-Type", w3.FormDataContentType())
+	resp3u, err := app.Fiber().Test(req3u, -1)
+	if err != nil {
+		t.Fatalf("upload :id: %v", err)
+	}
+	resp3u.Body.Close()
+	if resp3u.StatusCode != 201 {
+		t.Fatalf("upload :id status: %d", resp3u.StatusCode)
+	}
+	if _, err := os.Stat(filepath.Join(uploadDir, "sub", "nested.txt")); err != nil {
+		t.Fatalf("uploaded file not found under resolved dir: %v", err)
+	}
+
+	// built-in file routes resolve :id as a file name under UploadDir
+	resp3, err := app.Fiber().Test(httptest.NewRequest("GET", "/api/file/read/hello.txt", nil), -1)
+	if err != nil {
+		t.Fatalf("read content: %v", err)
+	}
+	b3, _ := io.ReadAll(resp3.Body)
+	resp3.Body.Close()
+	if resp3.StatusCode != 200 || !strings.Contains(string(b3), "hello world") {
+		t.Fatalf("read content: %d %s", resp3.StatusCode, b3)
+	}
+
+	putReq := httptest.NewRequest("PUT", "/api/file/update/hello.txt",
+		strings.NewReader(`{"content":"updated content"}`))
+	putReq.Header.Set("Content-Type", "application/json")
+	resp4, err := app.Fiber().Test(putReq, -1)
+	if err != nil {
+		t.Fatalf("update content: %v", err)
+	}
+	resp4.Body.Close()
+	if resp4.StatusCode != 200 {
+		t.Fatalf("update content status: %d", resp4.StatusCode)
+	}
+
+	resp5, err := app.Fiber().Test(httptest.NewRequest("GET", "/api/file/download/hello.txt", nil), -1)
+	if err != nil {
+		t.Fatalf("download: %v", err)
+	}
+	b5, _ := io.ReadAll(resp5.Body)
+	resp5.Body.Close()
+	if resp5.StatusCode != 200 || string(b5) != "updated content" {
+		t.Fatalf("download: %d %q", resp5.StatusCode, b5)
+	}
+	if cd := resp5.Header.Get("Content-Disposition"); !strings.Contains(cd, "attachment") {
+		t.Fatalf("download disposition: %q", cd)
+	}
+
+	resp6, err := app.Fiber().Test(httptest.NewRequest("GET", "/api/file/preview/hello.txt", nil), -1)
+	if err != nil {
+		t.Fatalf("preview: %v", err)
+	}
+	b6, _ := io.ReadAll(resp6.Body)
+	resp6.Body.Close()
+	if resp6.StatusCode != 200 || string(b6) != "updated content" {
+		t.Fatalf("preview: %d %q", resp6.StatusCode, b6)
+	}
+	if cd := resp6.Header.Get("Content-Disposition"); !strings.Contains(cd, "inline") {
+		t.Fatalf("preview disposition: %q", cd)
+	}
+
+	// missing file -> 404, invalid id -> 400
+	resp7, err := app.Fiber().Test(httptest.NewRequest("GET", "/api/file/download/missing.txt", nil), -1)
+	if err != nil {
+		t.Fatalf("download missing: %v", err)
+	}
+	resp7.Body.Close()
+	if resp7.StatusCode != 404 {
+		t.Fatalf("missing file status: %d", resp7.StatusCode)
+	}
+	resp8, err := app.Fiber().Test(httptest.NewRequest("GET", "/api/file/download/..", nil), -1)
+	if err != nil {
+		t.Fatalf("download invalid: %v", err)
+	}
+	resp8.Body.Close()
+	if resp8.StatusCode != 400 {
+		t.Fatalf("invalid id status: %d", resp8.StatusCode)
 	}
 }
 
