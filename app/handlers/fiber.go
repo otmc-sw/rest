@@ -267,6 +267,11 @@ func (h *handlers) parseID(c *fiber.Ctx) (any, error) {
 
 // fail maps store errors to HTTP error responses.
 func (h *handlers) fail(ctx restcontext.Context, err error) error {
+	return respondRepoError(ctx, err)
+}
+
+// respondRepoError maps store/repository errors to HTTP error responses.
+func respondRepoError(ctx restcontext.Context, err error) error {
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		return resterrors.New().NotFound().Summary("record not found").Detail(err.Error()).Send(ctx)
@@ -277,6 +282,19 @@ func (h *handlers) fail(ctx restcontext.Context, err error) error {
 	default:
 		return resterrors.New().InternalError().Summary("internal server error").Detail(err.Error()).Send(ctx)
 	}
+}
+
+// RespondData writes a successful JSON response wrapping data.
+// Useful in custom handlers registered via app.RegisterHandlers.
+func RespondData(c *fiber.Ctx, data any) error {
+	return response.OK[any](newFiberContext(c)).Data(data).Send()
+}
+
+// RespondRepoError maps store/repository errors (not found, validation,
+// unique constraint, ...) to HTTP error responses.
+// Useful in custom handlers registered via app.RegisterHandlers.
+func RespondRepoError(c *fiber.Ctx, err error) error {
+	return respondRepoError(newFiberContext(c), err)
 }
 
 func isValidation(err error) bool {
