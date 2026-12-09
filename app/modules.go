@@ -11,6 +11,7 @@ import (
 
 	"github.com/otmc-sw/rest/app/schema"
 	"github.com/otmc-sw/rest/module"
+	"github.com/otmc-sw/rest/module/document"
 	"github.com/otmc-sw/rest/module/llm"
 	"github.com/otmc-sw/rest/module/migration"
 )
@@ -20,11 +21,13 @@ import (
 //
 //	app.New(app.Config{
 //	    Modules: app.Modules{
-//	        LLM:       &llm.Config{TemplateResolver: ...},
-//	        Migration: &migration.Config{FilenamePrefix: "myapp"},
+//	        Document:   &document.Config{},
+//	        LLM:        &llm.Config{TemplateResolver: ...},
+//	        Migration:  &migration.Config{FilenamePrefix: "myapp"},
 //	    },
 //	})
 type Modules struct {
+	Document  *document.Config
 	LLM       *llm.Config
 	Migration *migration.Config
 }
@@ -32,6 +35,9 @@ type Modules struct {
 // enabledModules instantiates the configured modules.
 func (ms Modules) enabled() []module.Module {
 	var mods []module.Module
+	if ms.Document != nil {
+		mods = append(mods, document.New(*ms.Document))
+	}
 	if ms.LLM != nil {
 		mods = append(mods, llm.New(*ms.LLM))
 	}

@@ -2,6 +2,7 @@
 Migration current BE structure to new structure, bỏ sqlc và cách cũ, bạn chỉ cần migrate code sang structure mới
 Không cần quan tâm đến Frontend như thế nào, chỉ cần migrate code sang structure mới
 Không cần quan tâm đến việc migrate database, chỉ cần migrate code sang structure mới và có thể xóa tạo lại database.
+Dùng APIs mới có sẵn trong list dưới, không cần giữ lại các APIs cũ.
 Application cần build theo cấu trúc thư mục:
 
 ```
@@ -28,6 +29,14 @@ Go structs. Developers only define models and a `otmc.Config` — everything els
 
 ```bash
 go get github.com/otmc-sw/rest@latest
+```
+
+Note: Currently you need to replace by local path on development mode:
+```go.mod
+require (
+	github.com/otmc-sw/rest v0.1.42
+)
+replace github.com/otmc-sw/rest => ../../rest
 ```
 
 ## 📖 Usage
@@ -320,10 +329,10 @@ For every registered model `X` with route `x` (singular snake_case), OTMC genera
 
 | Method   | Path              | Description                     |
 |----------|-------------------|---------------------------------|
-| `GET`    | `/api/x`         | List (paginated, filter, sort)  |
+| `GET`    | `/api/x`          | List (paginated, filter, sort)  |
 | `GET`    | `/api/xs/search`  | Same as list (search alias)     |
 | `GET`    | `/api/xs/:id`     | Get one record                  |
-| `POST`   | `/api/x`         | Create a record                 |
+| `POST`   | `/api/x`          | Create a record                 |
 | `PUT`    | `/api/xs/:id`     | Full update (replace)           |
 | `PATCH`  | `/api/xs/:id`     | Partial update                  |
 | `PATCH`  | `/api/xs?ids=…`   | Partial update many records     |
