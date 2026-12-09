@@ -32,7 +32,7 @@ func (m *Module) CreateBackup(c *fiber.Ctx) error {
 	return rest.
 		Create[struct{}, struct{}, BackupFile, BackupFile](apphandlers.FiberContext{Ctx: c}).
 		Exec(func(ctx rest.Context, req struct{}, params struct{}, id any) (any, error) {
-			return m.DoBackup()
+			return m.DoDirectoryBackup()
 		}).
 		Respond()
 }
@@ -42,6 +42,9 @@ func (m *Module) RestoreBackup(c *fiber.Ctx) error {
 		Create[RestoreRequest, struct{}, BackupFile, BackupFile](apphandlers.FiberContext{Ctx: c}).
 		Bind().
 		Exec(func(ctx rest.Context, req RestoreRequest, params struct{}, id any) (any, error) {
+			if strings.HasSuffix(strings.ToLower(req.Filename), ".zip") {
+				return m.DoDirectoryRestore(req.Filename)
+			}
 			return m.DoRestore(req.Filename)
 		}).
 		Respond()
@@ -85,8 +88,9 @@ func (m *Module) UploadRestore(c *fiber.Ctx) error {
 		return rest.BadRequest("File upload is required", err)
 	}
 
-	if !strings.HasSuffix(strings.ToLower(file.Filename), ".db") {
-		return rest.BadRequest("Only .db files are allowed", errors.New("unsupported file type"))
+	lower := strings.ToLower(file.Filename)
+	if !strings.HasSuffix(lower, ".db") && !strings.HasSuffix(lower, ".zip") {
+		return rest.BadRequest("Only .db or .zip files are allowed", errors.New("unsupported file type"))
 	}
 
 	d, err := m.BackupDir()
@@ -94,23 +98,28 @@ func (m *Module) UploadRestore(c *fiber.Ctx) error {
 		return rest.InternalError("Get backup dir failed", err)
 	}
 
-	p := filepath.Join(d, file.Filename)
+	p := filepath.Join(d, "upload_"+file.Filename)
 	if err := c.SaveFile(file, p); err != nil {
 		return rest.InternalError("Save uploaded file failed", err)
 	}
 
-	if _, err := m.DoRestore(p); err != nil {
-		os.Remove(p)
-		return rest.InternalError("Restore database failed", err)
+	var result BackupFile
+	if strings.HasSuffix(lower, ".zip") {
+		result, err = m.DoDirectoryRestoreFromPath(p, file.Filename)
+	} else {
+		result, err = m.DoRestore(p)
+		if err == nil {
+			result = BackupFile{Filename: file.Filename, Message: "Database restored successfully"}
+		}
+	}
+	os.Remove(p)
+	if err != nil {
+		return rest.InternalError("Restore backup failed", err)
 	}
 
-	os.Remove(p)
 	return c.Status(fiber.StatusOK).JSON(fiber.Map{
 		"success": true,
-		"data": BackupFile{
-			Filename: file.Filename,
-			Message:  "Database restored successfully",
-		},
+		"data":    result,
 	})
 }
 

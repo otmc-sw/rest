@@ -9,11 +9,11 @@
 // Enable it via app.Config.Modules.Migration; the module mounts:
 //
 //	GET    /backup/files             list backup files
-//	POST   /backup                   create a backup now
-//	POST   /backup/restore           restore from a stored backup file
+//	POST   /backup                   zip the data dir into a .zip archive
+//	POST   /backup/restore           restore a stored .zip (data dir) or .db
 //	DELETE /backup/:filename         delete a backup file
 //	GET    /backup/:filename/download download a backup file
-//	POST   /backup/upload            upload + restore a .db file
+//	POST   /backup/upload            upload + restore a .zip or .db file
 //	GET    /backup/scheduler         scheduler configuration
 //	PATCH  /backup/scheduler         update scheduler configuration
 //
@@ -37,21 +37,21 @@ import (
 )
 
 const (
-	settingsGroup       = "backup"
-	keyEnabled          = "is_enabled"
-	keySchedule         = "schedule"
-	keyMaxBackups       = "max_backups"
-	defaultSchedule     = "0 2 * * *"
-	defaultMaxBackups   = 10
-	defaultBackupDir    = "data/backups/db"
-	defaultFilePrefix   = "backup"
+	settingsGroup     = "backup"
+	keyEnabled        = "is_enabled"
+	keySchedule       = "schedule"
+	keyMaxBackups     = "max_backups"
+	defaultSchedule   = "0 2 * * *"
+	defaultMaxBackups = 10
+	defaultBackupDir  = "data/backups/db"
+	defaultFilePrefix = "backup"
 )
 
 // Config customizes the migration module. A nil *Config in
 // app.Config.Modules disables the module; a non-nil zero Config enables it
 // with defaults.
 type Config struct {
-	// Dir is where backup .db files are stored. Default "data/backups/db".
+	// Dir is where backup .db/.zip files are stored. Default "data/backups/db".
 	Dir string
 	// FilenamePrefix prefixes generated backup filenames, e.g.
 	// "<prefix>_20261129_120000.db". Default "backup".
@@ -59,6 +59,15 @@ type Config struct {
 	// MaxBackups is the scheduler retention used when no value is stored in
 	// module_settings. Default 10.
 	MaxBackups int
+	// DataDir is the directory archived by POST /backup into a .zip file.
+	// Default "data".
+	DataDir string
+	// ArchiveIncludes/ArchiveExcludes are glob patterns (relative to
+	// DataDir, `**` spans directories) applied to every directory backup.
+	// Empty includes means "everything"; excludes always wins. The backup
+	// directory itself is always excluded.
+	ArchiveIncludes []string
+	ArchiveExcludes []string
 }
 
 func (c *Config) withDefaults() Config {
@@ -71,6 +80,9 @@ func (c *Config) withDefaults() Config {
 	}
 	if out.MaxBackups <= 0 {
 		out.MaxBackups = defaultMaxBackups
+	}
+	if out.DataDir == "" {
+		out.DataDir = "data"
 	}
 	return out
 }
