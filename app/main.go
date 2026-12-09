@@ -63,7 +63,8 @@ type Config struct {
 	StaticDir  string
 
 	// InitialDirs are created (MkdirAll) at startup, before the database
-	// connects, e.g. data/, logs/ directories.
+	// connects, e.g. data/, logs/ directories. App entries are appended to
+	// the built-in defaults ("data/logs", "data/backups").
 	InitialDirs []string
 	// FileLog writes logs to the given file path; parent directories are
 	// created automatically. Empty keeps console-only logging.
@@ -139,6 +140,13 @@ func (a *App) parseCLI() {
 	})
 }
 
+// defaultInitialDirs are always created at startup; Config.InitialDirs are
+// appended on top.
+var defaultInitialDirs = []string{
+	"data/logs",
+	"data/backups",
+}
+
 // New creates an application with the given configuration.
 func New(cfg Config) *App {
 	if cfg.Port <= 0 {
@@ -153,6 +161,7 @@ func New(cfg Config) *App {
 	if cfg.BodyLimit <= 0 {
 		cfg.BodyLimit = 1 << 30 // 1GB
 	}
+	cfg.InitialDirs = append(append([]string{}, defaultInitialDirs...), cfg.InitialDirs...)
 	return &App{cfg: cfg}
 }
 

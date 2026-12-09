@@ -45,7 +45,18 @@ const (
 	defaultMaxBackups = 10
 	defaultBackupDir  = "data/backups/db"
 	defaultFilePrefix = "backup"
+	defaultDataDir    = "data"
 )
+
+// defaultArchiveExcludes are always applied to directory backups; patterns
+// from Config.ArchiveExcludes are appended on top: logs, executables and
+// temp files are noise that should not bloat archives.
+var defaultArchiveExcludes = []string{
+	"logs/**",
+	"*.log",
+	"*.exe",
+	"*.tmp",
+}
 
 // Config customizes the migration module. A nil *Config in
 // app.Config.Modules disables the module; a non-nil zero Config enables it
@@ -64,8 +75,10 @@ type Config struct {
 	DataDir string
 	// ArchiveIncludes/ArchiveExcludes are glob patterns (relative to
 	// DataDir, `**` spans directories) applied to every directory backup.
-	// Empty includes means "everything"; excludes always wins. The backup
-	// directory itself is always excluded.
+	// Empty includes means "everything"; excludes always wins.
+	// ArchiveExcludes is appended to the built-in defaults
+	// (logs/**, *.log, *.exe, *.tmp). The backup directory itself is
+	// always excluded.
 	ArchiveIncludes []string
 	ArchiveExcludes []string
 }
@@ -82,8 +95,12 @@ func (c *Config) withDefaults() Config {
 		out.MaxBackups = defaultMaxBackups
 	}
 	if out.DataDir == "" {
-		out.DataDir = "data"
+		out.DataDir = defaultDataDir
 	}
+	out.ArchiveExcludes = append(
+		append([]string{}, defaultArchiveExcludes...),
+		c.ArchiveExcludes...,
+	)
 	return out
 }
 
