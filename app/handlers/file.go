@@ -140,6 +140,16 @@ func FileRoutesRegister(app *fiber.App, prefix string, dir string, resolver File
 	})
 }
 
+// UploadStaticRegister serves uploaded files at /uploads from dir.
+// It is registered by default so stored paths like /uploads/projects/logos/x.ico
+// resolve to files under UploadDir (default data/uploads).
+func UploadStaticRegister(app *fiber.App, dir string) {
+	if dir == "" {
+		dir = "data/uploads"
+	}
+	app.Static("/uploads", filepath.Clean(dir))
+}
+
 // FileUploadRegister mounts only the built-in file upload endpoint. It is
 // kept for backward compatibility; new code should use FileRoutesRegister.
 func FileUploadRegister(app *fiber.App, prefix string, dir string) {

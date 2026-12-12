@@ -384,6 +384,7 @@ func (a *App) Initializer() error {
 	// Built-in file endpoints; mounted after custom handlers so apps
 	// can override them via RegisterHandlers.
 	handlers.FileRoutesRegister(a.fiber, a.cfg.APIPrefix, a.cfg.UploadDir, a.cfg.FileResolver, a.cfg.FileUploadHook)
+	handlers.UploadStaticRegister(a.fiber, a.cfg.UploadDir)
 
 	// Setup modules after custom handlers so module routes can rely on the
 	// store being fully wired; module models were already migrated above.
