@@ -148,6 +148,9 @@ func UploadStaticRegister(app *fiber.App, dir string) {
 		dir = "data/uploads"
 	}
 	app.Static("/uploads", filepath.Clean(dir))
+	app.All("/uploads/*", func(c *fiber.Ctx) error {
+		return fiber.ErrNotFound
+	})
 }
 
 // FileUploadRegister mounts only the built-in file upload endpoint. It is
