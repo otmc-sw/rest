@@ -32,8 +32,6 @@ type Document struct {
 	UpdatedAt time.Time `json:"updated_at" gorm:"autoUpdateTime"`
 }
 
-func (Document) TableName() string { return "documents" }
-
 // Template is a reusable document template, optionally used to seed new
 // documents or by the LLM formatter.
 type Template struct {
@@ -47,8 +45,6 @@ type Template struct {
 	UpdatedAt   time.Time `json:"updated_at" gorm:"autoUpdateTime"`
 }
 
-func (Template) TableName() string { return "templates" }
-
 // Instruction is a named prompt instruction reusable by LLM-powered
 // features (generation, formatting, editing).
 type Instruction struct {
@@ -56,5 +52,3 @@ type Instruction struct {
 	Name    string `json:"name" otmc:"required;unique"`
 	Content string `json:"content" otmc:"required"`
 }
-
-func (Instruction) TableName() string { return "instructions" }

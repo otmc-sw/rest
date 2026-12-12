@@ -29,8 +29,6 @@ type Setting struct {
 	UpdatedAt time.Time `json:"updated_at" gorm:"autoUpdateTime"`
 }
 
-func (Setting) TableName() string { return "settings" }
-
 // KV is a small helper over the module_settings table.
 type KV struct {
 	db *gorm.DB

@@ -20,8 +20,6 @@ type Config struct {
 	// RegisterTreeRoutes mounts GET /documents/tree and
 	// GET /documents/parent/:parent_id. Default true.
 	RegisterTreeRoutes *bool
-	// RegisterDeleteAll mounts DELETE /documents. Default true.
-	RegisterDeleteAll *bool
 }
 
 func (c *Config) withDefaults() Config {
@@ -29,10 +27,6 @@ func (c *Config) withDefaults() Config {
 	if out.RegisterTreeRoutes == nil {
 		v := true
 		out.RegisterTreeRoutes = &v
-	}
-	if out.RegisterDeleteAll == nil {
-		v := true
-		out.RegisterDeleteAll = &v
 	}
 	return out
 }
@@ -64,9 +58,6 @@ func (m *Module) Setup(app *fiber.App, prefix string, mgr *store.Manager) error 
 	if *m.cfg.RegisterTreeRoutes {
 		api.Get("/documents/tree", m.GetTree)
 		api.Get("/documents/parent/:parent_id?", m.GetByParent)
-	}
-	if *m.cfg.RegisterDeleteAll {
-		api.Delete("/documents", m.DeleteAll)
 	}
 	return nil
 }
