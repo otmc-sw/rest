@@ -12,17 +12,19 @@
 // Document/Template/Instruction models through the generated CRUD API and
 // mounts the custom routes that CRUD cannot express:
 //
-//	GET    /documents/tree              full document hierarchy
-//	GET    /documents/parent/:parent_id direct children (0 = roots)
+//	GET    /documents/tree              full document hierarchy (?project_id= scopes it)
+//	GET    /documents/parent/:parent_id direct children (0 = roots, ?project_id= scopes it)
 //	DELETE /documents                   delete all documents
 package document
 
 import "time"
 
 // Document is a node in the document tree. ParentID nil marks a root.
+// ProjectID partitions documents per project; 0 means unscoped/global.
 type Document struct {
 	ID        uint64    `json:"id" otmc:"primary;auto"`
 	ParentID  *uint64   `json:"parent_id" gorm:"index"`
+	ProjectID uint64    `json:"project_id" gorm:"index;default:0"`
 	DocType   string    `json:"doc_type" gorm:"default:document;index"`
 	DocStatus string    `json:"doc_status" gorm:"default:draft;index"`
 	Title     string    `json:"title" otmc:"required"`

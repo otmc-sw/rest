@@ -24,8 +24,17 @@ type treeItem struct {
 // GetTree returns the full document hierarchy. Auto-generated CRUD cannot
 // express tree shaping, so this stays custom.
 func (m *Module) GetTree(c *fiber.Ctx) error {
+	q := m.db.Order("id")
+	if raw := c.Query("project_id"); raw != "" {
+		projectID, err := strconv.ParseUint(raw, 10, 64)
+		if err != nil {
+			return fiber.NewError(fiber.StatusBadRequest, "invalid project_id")
+		}
+		q = q.Where("project_id = ?", projectID)
+	}
+
 	var documents []Document
-	if err := m.db.Order("id").Find(&documents).Error; err != nil {
+	if err := q.Find(&documents).Error; err != nil {
 		return rest.InternalError("Failed to get document tree", err)
 	}
 
@@ -75,6 +84,13 @@ func (m *Module) GetByParent(c *fiber.Ctx) error {
 
 	var documents []Document
 	q := m.db.Order("id")
+	if raw := c.Query("project_id"); raw != "" {
+		projectID, err := strconv.ParseUint(raw, 10, 64)
+		if err != nil {
+			return fiber.NewError(fiber.StatusBadRequest, "invalid project_id")
+		}
+		q = q.Where("project_id = ?", projectID)
+	}
 	if parentID == 0 {
 		q = q.Where("parent_id IS NULL")
 	} else {
