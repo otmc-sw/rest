@@ -23,12 +23,14 @@ var (
 
 func main() {
 	myapp := app.New(app.Config{
-		Name:        "My Application",
-		Port:        6000,
-		Banner:      "configs/banner.txt",
-		FileLog:     "data/logs/app.log",
-		InitialData: "db/*.sql",
-		InitialDirs: INIT_DIRS,
+		Name:          "My Application",
+		Port:          6000,
+		Banner:        "configs/banner.txt",
+		FileLog:       "data/logs/app.log",
+		InitialData:   "db/init/*.sql",
+		DevData:       "db/dev/*.sql",
+		MigrationData: "db/migration/*.sql",
+		InitialDirs:   INIT_DIRS,
 	})
 
 	myapp.Register(

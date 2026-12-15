@@ -45,12 +45,20 @@ type HandlerFunc func(app *fiber.App, prefix string, store *store.Manager)
 
 // Config configures the application.
 type Config struct {
-	Name        string
-	Port        int    // default 5007
-	APIPrefix   string // default "/api"
-	Debug       bool
-	Banner      string // optional startup banner file path
-	InitialData string // optional initial data SQL files pattern (e.g., "db/*.sql")
+	Name      string
+	Port      int    // default 5007
+	APIPrefix string // default "/api"
+	Debug     bool
+	Banner    string // optional startup banner file path
+	// InitialData is an optional glob pattern for init SQL files
+	// (e.g., "db/init/*.sql") executed after table migrations.
+	InitialData string
+	// DevData is an optional glob pattern for dev-only SQL files
+	// (e.g., "db/dev/*.sql"). It is skipped when Production is set.
+	DevData string
+	// MigrationData is an optional glob pattern for migration SQL files
+	// (e.g., "db/migration/*.sql"). It runs after InitialData and DevData.
+	MigrationData string
 
 	Database DatabaseConfig
 
@@ -335,9 +343,21 @@ func (a *App) Initializer() error {
 		}
 	}
 
-	// Load initial data if configured
+	// Load data files in order: init -> dev (dev mode only) -> migration (last).
 	if a.cfg.InitialData != "" {
 		if err := a.InitialDataLoader(mgr); err != nil {
+			return err
+		}
+	}
+	if a.cfg.DevData != "" {
+		if a.cfg.Production {
+			logger.Info("📋 Skipping dev data files (production mode).")
+		} else if err := a.sqlDataLoader(mgr, a.cfg.DevData, "dev data"); err != nil {
+			return err
+		}
+	}
+	if a.cfg.MigrationData != "" {
+		if err := a.sqlDataLoader(mgr, a.cfg.MigrationData, "migration data"); err != nil {
 			return err
 		}
 	}
@@ -404,25 +424,30 @@ func (a *App) Initializer() error {
 
 // InitialDataLoader loads and executes SQL files matching the InitialData pattern.
 func (a *App) InitialDataLoader(mgr *store.Manager) error {
-	matches, err := filepath.Glob(a.cfg.InitialData)
+	return a.sqlDataLoader(mgr, a.cfg.InitialData, "initial data")
+}
+
+// sqlDataLoader loads and executes SQL files matching the given pattern.
+func (a *App) sqlDataLoader(mgr *store.Manager, pattern, label string) error {
+	matches, err := filepath.Glob(pattern)
 	if err != nil {
-		return fmt.Errorf("failed to glob initial data pattern: %w", err)
+		return fmt.Errorf("failed to glob %s pattern: %w", label, err)
 	}
 	if len(matches) == 0 {
-		logger.Info("📋 No initial data files found matching %s", a.cfg.InitialData)
+		logger.Info("📋 No %s files found matching %s", label, pattern)
 		return nil
 	}
 
-	logger.Info("📦 Loading %d initial data file(s)...", len(matches))
+	logger.Info("📦 Loading %d %s file(s)...", len(matches), label)
 	for _, file := range matches {
 		sqlContent, err := os.ReadFile(file)
 		if err != nil {
-			return fmt.Errorf("failed to read initial data file %s: %w", file, err)
+			return fmt.Errorf("failed to read %s file %s: %w", label, file, err)
 		}
 		if err := mgr.GormDB().Exec(string(sqlContent)).Error; err != nil {
-			return fmt.Errorf("failed to execute initial data from %s: %w", file, err)
+			return fmt.Errorf("failed to execute %s from %s: %w", label, file, err)
 		}
-		logger.Info("✅ Initial data loaded from %s", file)
+		logger.Info("✅ %s loaded from %s", label, file)
 	}
 	return nil
 }

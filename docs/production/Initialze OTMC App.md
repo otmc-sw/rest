@@ -117,8 +117,10 @@ func main() {
 	myapp := app.New(app.Config{
 		Name:        "My Demo Application",
 		Port:        6000,
-		Banner:      "configs/banner.txt",
-		InitialData: "db/*.sql",
+		Banner:         "configs/banner.txt",
+		InitialData:    "db/init/*.sql",
+		DevData:        "db/dev/*.sql",
+		MigrationData:  "db/migration/*.sql",
 	})
 
 	// Register models and default handlers
@@ -142,7 +144,13 @@ Base URL: `http://localhost:6000/api`
 
 ## 3. Define initial data
 
-Create SQL files in the `db/` directory to seed your database on startup. For example, `db/roles.sql`:
+SQL data files are split into three groups under `db/`, executed in this order on startup:
+
+- `db/init/*.sql` — always runs (`InitialData`), e.g. seed roles and users.
+- `db/dev/*.sql` — runs only in dev mode, skipped when `Production` is set (`DevData`).
+- `db/migration/*.sql` — runs last (`MigrationData`), e.g. incremental data migrations.
+
+For example, `db/init/roles.sql`:
 
 db/roles.sql
 ```sql
