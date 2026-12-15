@@ -42,8 +42,8 @@ const (
 	keySchedule       = "schedule"
 	keyMaxBackups     = "max_backups"
 	defaultSchedule   = "0 2 * * *"
-	defaultMaxBackups = 10
-	defaultBackupDir  = "data/backups/db"
+	defaultMaxBackups = 5
+	defaultBackupDir  = "data/backups"
 	defaultFilePrefix = "backup"
 	defaultDataDir    = "data"
 )
@@ -73,6 +73,9 @@ type Config struct {
 	// DataDir is the directory archived by POST /backup into a .zip file.
 	// Default "data".
 	DataDir string
+	// TempDir is the staging directory where in-progress backups are written
+	// before being moved into Dir. Default "<DataDir>/tmp/backup".
+	TempDir string
 	// ArchiveIncludes/ArchiveExcludes are glob patterns (relative to
 	// DataDir, `**` spans directories) applied to every directory backup.
 	// Empty includes means "everything"; excludes always wins.
@@ -96,6 +99,9 @@ func (c *Config) withDefaults() Config {
 	}
 	if out.DataDir == "" {
 		out.DataDir = defaultDataDir
+	}
+	if out.TempDir == "" {
+		out.TempDir = filepath.Join(out.DataDir, "tmp", "backup")
 	}
 	out.ArchiveExcludes = append(
 		append([]string{}, defaultArchiveExcludes...),
@@ -130,7 +136,11 @@ func (m *Module) Setup(app *fiber.App, prefix string, mgr *store.Manager) error 
 	m.kv = module.NewKV(m.db)
 
 	ctx := context.Background()
-	m.scheduler = NewScheduler(m.db, m.kv, m.cfg.Dir, m.cfg.FilenamePrefix, m.cfg.MaxBackups)
+	tmpDir, err := m.TempDir()
+	if err != nil {
+		return err
+	}
+	m.scheduler = NewScheduler(m.db, m.kv, m.cfg.Dir, tmpDir, m.cfg.FilenamePrefix, m.cfg.MaxBackups)
 	m.scheduler.Start(ctx)
 
 	api := app.Group(prefix)
@@ -168,6 +178,16 @@ func (m *Module) BackupDir() (string, error) {
 		return "", fmt.Errorf("create backup dir %q: %w", m.cfg.Dir, err)
 	}
 	return m.cfg.Dir, nil
+}
+
+// TempDir returns the staging directory for in-progress backups, creating
+// it if needed. Backups are written here first and moved into Dir once
+// complete, so Dir only ever contains finished files.
+func (m *Module) TempDir() (string, error) {
+	if err := os.MkdirAll(m.cfg.TempDir, 0o755); err != nil {
+		return "", fmt.Errorf("create temp dir %q: %w", m.cfg.TempDir, err)
+	}
+	return filepath.Abs(m.cfg.TempDir)
 }
 
 // BackupPath resolves a (possibly relative) filename inside the backup dir.

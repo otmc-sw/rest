@@ -52,9 +52,14 @@ func (m *Module) DoBackup() (BackupFile, error) {
 	name := fmt.Sprintf("%s_%s.db", m.cfg.FilenamePrefix, time.Now().Format("20060102_150405"))
 	path := filepath.Join(d, name)
 
-	// VACUUM INTO a temp file first, then rename: a failed backup never
-	// leaves a partial .db behind and readers never see a half-written file.
-	tmp, err := os.CreateTemp(d, m.cfg.FilenamePrefix+"-*.tmp")
+	// VACUUM INTO a temp file in the staging dir first, then move it into
+	// the backup dir: a failed backup never leaves a partial .db behind and
+	// the backup dir only contains finished files.
+	tmpDir, err := m.TempDir()
+	if err != nil {
+		return BackupFile{}, err
+	}
+	tmp, err := os.CreateTemp(tmpDir, m.cfg.FilenamePrefix+"-*.tmp")
 	if err != nil {
 		return BackupFile{}, fmt.Errorf("create temp backup file: %w", err)
 	}
@@ -112,19 +117,6 @@ func (m *Module) pruneBackups(ctx context.Context) {
 			continue
 		}
 		n := e.Name()
-		// Stale temp files left behind by an interrupted backup are removed
-		// once they are older than an hour (a backup in progress is kept).
-		if strings.HasPrefix(n, m.cfg.FilenamePrefix+"-") && strings.HasSuffix(n, ".tmp") {
-			if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > time.Hour {
-				p := filepath.Join(d, n)
-				if err := os.Remove(p); err != nil {
-					logger.Error("🧹 Prune backups: failed to remove stale temp file %s: %v", n, err)
-				} else {
-					logger.Debug("🧹 Prune backups: removed stale temp file %s", n)
-				}
-			}
-			continue
-		}
 		if !strings.HasPrefix(n, m.cfg.FilenamePrefix+"_") {
 			continue
 		}
@@ -141,6 +133,39 @@ func (m *Module) pruneBackups(ctx context.Context) {
 			logger.Error("🧹 Prune backups: failed to remove %s: %v", n, err)
 		} else {
 			logger.Debug("🧹 Prune backups: removed old backup %s", n)
+		}
+	}
+
+	m.cleanStaleTemps()
+}
+
+// cleanStaleTemps removes leftover staging files (prefix-*) older than an
+// hour; a backup still in progress is kept.
+func (m *Module) cleanStaleTemps() {
+	if m.cfg.TempDir == "" {
+		return
+	}
+	entries, err := os.ReadDir(m.cfg.TempDir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		n := e.Name()
+		if !strings.HasPrefix(n, m.cfg.FilenamePrefix+"-") {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || time.Since(info.ModTime()) <= time.Hour {
+			continue
+		}
+		p := filepath.Join(m.cfg.TempDir, n)
+		if err := os.Remove(p); err != nil {
+			logger.Error("🧹 Prune backups: failed to remove stale temp file %s: %v", n, err)
+		} else {
+			logger.Debug("🧹 Prune backups: removed stale temp file %s", p)
 		}
 	}
 }

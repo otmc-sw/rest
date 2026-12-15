@@ -28,6 +28,7 @@ type BackupScheduler struct {
 	db         *gorm.DB
 	kv         *module.KV
 	dir        string
+	tmpDir     string
 	filePrefix string
 
 	cron       *cron.Cron
@@ -37,7 +38,7 @@ type BackupScheduler struct {
 	maxBackups int
 }
 
-func NewScheduler(db *gorm.DB, kv *module.KV, dir, filePrefix string, maxBackups int) *BackupScheduler {
+func NewScheduler(db *gorm.DB, kv *module.KV, dir, tmpDir, filePrefix string, maxBackups int) *BackupScheduler {
 	if maxBackups <= 0 {
 		maxBackups = defaultMaxBackups
 	}
@@ -45,6 +46,7 @@ func NewScheduler(db *gorm.DB, kv *module.KV, dir, filePrefix string, maxBackups
 		db:         db,
 		kv:         kv,
 		dir:        dir,
+		tmpDir:     tmpDir,
 		filePrefix: filePrefix,
 		cron:       cron.New(cron.WithSeconds()),
 		maxBackups: maxBackups,
@@ -141,9 +143,14 @@ func (s *BackupScheduler) executeBackup() {
 	backupFileName := fmt.Sprintf("%s_%s.db", s.filePrefix, now.Format("20060102_150405"))
 	backupFilePath := filepath.Join(s.dir, backupFileName)
 
-	// VACUUM INTO a temp file first, then rename: a failed backup never
-	// leaves a partial .db behind.
-	tmp, err := os.CreateTemp(s.dir, s.filePrefix+"-*.tmp")
+	// VACUUM INTO a temp file in the staging dir first, then move it into
+	// the backup dir: a failed backup never leaves a partial .db behind and
+	// the backup dir only contains finished files.
+	if err := os.MkdirAll(s.tmpDir, 0o755); err != nil {
+		logger.Error("Scheduled backup failed: create temp dir: %v", err)
+		return
+	}
+	tmp, err := os.CreateTemp(s.tmpDir, s.filePrefix+"-*.tmp")
 	if err != nil {
 		logger.Error("Scheduled backup failed: create temp file: %v", err)
 		return
@@ -177,6 +184,35 @@ func (s *BackupScheduler) executeBackup() {
 	logger.Info("Scheduled backup completed: %s (size: %d bytes)", backupFileName, fileInfo.Size())
 
 	s.cleanupOldBackups(s.dir)
+	s.cleanStaleTemps(s.tmpDir)
+}
+
+// cleanStaleTemps removes leftover staging files (prefix-*) older than an
+// hour; a backup still in progress is kept.
+func (s *BackupScheduler) cleanStaleTemps(dir string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		n := entry.Name()
+		if !strings.HasPrefix(n, s.filePrefix+"-") {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || time.Since(info.ModTime()) <= time.Hour {
+			continue
+		}
+		p := filepath.Join(dir, n)
+		if err := os.Remove(p); err != nil {
+			logger.Error("Cleanup: failed to remove stale temp file %s: %v", n, err)
+		} else {
+			logger.Debug("Cleanup: removed stale temp file %s", p)
+		}
+	}
 }
 
 func (s *BackupScheduler) cleanupOldBackups(backupDir string) {
@@ -196,18 +232,6 @@ func (s *BackupScheduler) cleanupOldBackups(backupDir string) {
 			continue
 		}
 		n := entry.Name()
-		// Stale temp files left behind by an interrupted backup are removed
-		// once they are older than an hour (a backup in progress is kept).
-		if strings.HasPrefix(n, s.filePrefix+"-") && strings.HasSuffix(n, ".tmp") {
-			if info, err := entry.Info(); err == nil && time.Since(info.ModTime()) > time.Hour {
-				if err := os.Remove(filepath.Join(backupDir, n)); err != nil {
-					logger.Error("Cleanup: failed to remove stale temp file %s: %v", n, err)
-				} else {
-					logger.Debug("Cleanup: removed stale temp file %s", n)
-				}
-			}
-			continue
-		}
 		if !strings.HasPrefix(n, s.filePrefix+"_") {
 			continue
 		}

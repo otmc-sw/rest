@@ -40,20 +40,32 @@ func (m *Module) DoDirectoryBackup() (BackupFile, error) {
 		return BackupFile{}, err
 	}
 
-	// Never archive the backup directory itself.
+	// Never archive the backup or staging directories themselves. Both paths
+	// must be absolute before Rel: DataDir is absolute while cfg.Dir/TempDir
+	// may be relative, and a failed Rel silently skips the exclusion
+	// (backups then zip themselves).
 	excludes := append([]string{}, m.cfg.ArchiveExcludes...)
 	includes := m.cfg.ArchiveIncludes
-	if rel, err := filepath.Rel(dataDir, d); err == nil && !strings.HasPrefix(rel, "..") {
-		rel = filepath.ToSlash(rel)
-		excludes = append(excludes, rel, rel+"/**")
+	for _, dir := range []string{d, m.cfg.TempDir} {
+		if absDir, err := filepath.Abs(dir); err == nil {
+			if rel, err := filepath.Rel(dataDir, absDir); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+				rel = filepath.ToSlash(rel)
+				excludes = append(excludes, rel, rel+"/**")
+			}
+		}
 	}
 
 	name := fmt.Sprintf("%s_%s.zip", m.cfg.FilenamePrefix, time.Now().Format("20060102_150405"))
 	zipPath := filepath.Join(d, name)
 
-	// Write to a temp file first, then rename: a failed archive never
-	// leaves a partial .zip behind and readers never see a half-written file.
-	tmp, err := os.CreateTemp(d, m.cfg.FilenamePrefix+"-*.zip")
+	// Write to a temp file in the staging dir first, then move it into the
+	// backup dir: a failed archive never leaves a partial .zip behind and
+	// the backup dir only contains finished files.
+	tmpDir, err := m.TempDir()
+	if err != nil {
+		return BackupFile{}, err
+	}
+	tmp, err := os.CreateTemp(tmpDir, m.cfg.FilenamePrefix+"-*.zip")
 	if err != nil {
 		return BackupFile{}, fmt.Errorf("create temp archive file: %w", err)
 	}
