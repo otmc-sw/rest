@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/otmc-sw/logger"
 
 	rest "github.com/otmc-sw/rest"
 	apphandlers "github.com/otmc-sw/rest/app/handlers"
@@ -42,6 +43,7 @@ func (m *Module) RestoreBackup(c *fiber.Ctx) error {
 		Create[RestoreRequest, struct{}, BackupFile, BackupFile](apphandlers.FiberContext{Ctx: c}).
 		Bind().
 		Exec(func(ctx rest.Context, req RestoreRequest, params struct{}, id any) (any, error) {
+			logger.Debug("♻️ RestoreBackup request: filename=%s", req.Filename)
 			if strings.HasSuffix(strings.ToLower(req.Filename), ".zip") {
 				return m.DoDirectoryRestore(req.Filename)
 			}
@@ -75,6 +77,7 @@ func (m *Module) DownloadBackup(c *fiber.Ctx) error {
 		return rest.InternalError("Get backup file path failed", err)
 	}
 
+	logger.Debug("⬇️ DownloadBackup: %s -> %s", filename, p)
 	if _, err := os.Stat(p); os.IsNotExist(err) {
 		return rest.NotFound("Backup file not found: "+filename, nil)
 	}
@@ -89,6 +92,7 @@ func (m *Module) UploadRestore(c *fiber.Ctx) error {
 	}
 
 	lower := strings.ToLower(file.Filename)
+	logger.Debug("📤 UploadRestore: file=%s size=%d", file.Filename, file.Size)
 	if !strings.HasSuffix(lower, ".db") && !strings.HasSuffix(lower, ".zip") {
 		return rest.BadRequest("Only .db or .zip files are allowed", errors.New("unsupported file type"))
 	}
@@ -145,6 +149,7 @@ func (m *Module) UpdateSchedulerConfig(c *fiber.Ctx) error {
 		Update[SchedulerConfig, struct{}, SchedulerConfig, SchedulerConfig](apphandlers.FiberContext{Ctx: c}).
 		Bind().
 		Exec(func(ctx rest.Context, req SchedulerConfig, params struct{}, id any) (any, error) {
+			logger.Debug("⚙️ UpdateSchedulerConfig: enabled=%v cron=%q maxBackups=%d", req.Enabled, req.CronExpression, req.MaxBackups)
 			v := "false"
 			if req.Enabled {
 				v = "true"

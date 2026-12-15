@@ -7,6 +7,7 @@ package migration
 
 import (
 	"archive/zip"
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/otmc-sw/logger"
 	rest "github.com/otmc-sw/rest"
 )
 
@@ -49,11 +51,16 @@ func (m *Module) DoDirectoryBackup() (BackupFile, error) {
 	name := fmt.Sprintf("%s_%s.zip", m.cfg.FilenamePrefix, time.Now().Format("20060102_150405"))
 	zipPath := filepath.Join(d, name)
 
-	out, err := os.Create(zipPath)
+	// Write to a temp file first, then rename: a failed archive never
+	// leaves a partial .zip behind and readers never see a half-written file.
+	tmp, err := os.CreateTemp(d, m.cfg.FilenamePrefix+"-*.zip")
 	if err != nil {
-		return BackupFile{}, fmt.Errorf("create archive %q: %w", zipPath, err)
+		return BackupFile{}, fmt.Errorf("create temp archive file: %w", err)
 	}
-	zw := zip.NewWriter(out)
+	tmpPath := tmp.Name()
+
+	logger.Debug("📦 DoDirectoryBackup: archiving %s -> %s (includes: %v, excludes: %v)", dataDir, zipPath, includes, excludes)
+	zw := zip.NewWriter(tmp)
 
 	var count int
 	walkErr := filepath.WalkDir(dataDir, func(p string, de os.DirEntry, err error) error {
@@ -75,6 +82,7 @@ func (m *Module) DoDirectoryBackup() (BackupFile, error) {
 			if err := addFileToZip(zw, p, rel); err != nil {
 				return err
 			}
+			logger.Debug("📦 DoDirectoryBackup: added %s", rel)
 			count++
 		}
 		return nil
@@ -83,22 +91,29 @@ func (m *Module) DoDirectoryBackup() (BackupFile, error) {
 	if cerr := zw.Close(); cerr != nil && walkErr == nil {
 		walkErr = cerr
 	}
-	if cerr := out.Close(); cerr != nil && walkErr == nil {
+	if cerr := tmp.Close(); cerr != nil && walkErr == nil {
 		walkErr = cerr
 	}
 	if walkErr != nil {
-		os.Remove(zipPath)
+		os.Remove(tmpPath)
 		return BackupFile{}, fmt.Errorf("archive data dir: %w", walkErr)
 	}
 	if count == 0 {
-		os.Remove(zipPath)
+		os.Remove(tmpPath)
 		return BackupFile{}, rest.NewError().BadRequest().Summary("no files matched the include/exclude patterns").Build()
+	}
+
+	if err := os.Rename(tmpPath, zipPath); err != nil {
+		os.Remove(tmpPath)
+		return BackupFile{}, fmt.Errorf("rename archive file: %w", err)
 	}
 
 	info, err := os.Stat(zipPath)
 	if err != nil {
 		return BackupFile{}, err
 	}
+	logger.Debug("✅ DoDirectoryBackup completed: %s (%d files, %d bytes)", name, count, info.Size())
+	m.pruneBackups(context.Background())
 	return BackupFile{
 		Filename:  name,
 		Filesize:  info.Size(),
@@ -157,6 +172,7 @@ func (m *Module) DoDirectoryRestoreFromPath(archivePath, filename string) (Backu
 		return BackupFile{}, err
 	}
 
+	logger.Debug("📂 DoDirectoryRestoreFromPath: extracting %s into %s", archivePath, dataDir)
 	r, err := zip.OpenReader(archivePath)
 	if err != nil {
 		return BackupFile{}, fmt.Errorf("open archive: %w", err)
@@ -187,9 +203,11 @@ func (m *Module) DoDirectoryRestoreFromPath(archivePath, filename string) (Backu
 		if err := extractZipFile(f, target); err != nil {
 			return BackupFile{}, fmt.Errorf("extract %s: %w", f.Name, err)
 		}
+		logger.Debug("📂 DoDirectoryRestoreFromPath: extracted %s", f.Name)
 		count++
 	}
 
+	logger.Debug("✅ DoDirectoryRestoreFromPath completed: %d file(s)", count)
 	return BackupFile{Filename: filename, Message: fmt.Sprintf("Restored %d file(s) into %s", count, dataDir)}, nil
 }
 

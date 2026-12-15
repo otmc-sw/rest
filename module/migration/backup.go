@@ -6,13 +6,16 @@
 package migration
 
 import (
+	"context"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
+	"github.com/otmc-sw/logger"
 	rest "github.com/otmc-sw/rest"
 )
 
@@ -49,9 +52,27 @@ func (m *Module) DoBackup() (BackupFile, error) {
 	name := fmt.Sprintf("%s_%s.db", m.cfg.FilenamePrefix, time.Now().Format("20060102_150405"))
 	path := filepath.Join(d, name)
 
-	stmt := fmt.Sprintf(`VACUUM INTO '%s'`, strings.ReplaceAll(path, "'", "''"))
+	// VACUUM INTO a temp file first, then rename: a failed backup never
+	// leaves a partial .db behind and readers never see a half-written file.
+	tmp, err := os.CreateTemp(d, m.cfg.FilenamePrefix+"-*.tmp")
+	if err != nil {
+		return BackupFile{}, fmt.Errorf("create temp backup file: %w", err)
+	}
+	tmpPath := tmp.Name()
+	tmp.Close()
+	os.Remove(tmpPath) // VACUUM INTO requires the target to not exist
+
+	logger.Debug("🗄️ DoBackup: VACUUM INTO %s", tmpPath)
+	stmt := fmt.Sprintf(`VACUUM INTO '%s'`, strings.ReplaceAll(tmpPath, "'", "''"))
 	if err := m.db.Exec(stmt).Error; err != nil {
+		os.Remove(tmpPath)
+		logger.Error("❌ DoBackup failed: VACUUM INTO: %v", err)
 		return BackupFile{}, err
+	}
+
+	if err := os.Rename(tmpPath, path); err != nil {
+		os.Remove(tmpPath)
+		return BackupFile{}, fmt.Errorf("rename backup file: %w", err)
 	}
 
 	info, err := os.Stat(path)
@@ -59,7 +80,69 @@ func (m *Module) DoBackup() (BackupFile, error) {
 		return BackupFile{}, err
 	}
 
+	logger.Debug("✅ DoBackup completed: %s (size: %d bytes)", name, info.Size())
+	m.pruneBackups(context.Background())
 	return BackupFile{Filename: name, Filesize: info.Size(), Timestamp: info.ModTime().Format(time.RFC3339)}, nil
+}
+
+// pruneBackups enforces the max_backups retention after a manual backup so
+// API-triggered backups cannot accumulate without bound (previously only the
+// scheduler cleaned up old files).
+func (m *Module) pruneBackups(ctx context.Context) {
+	maxKeep := m.parseMaxBackups(ctx)
+	if maxKeep <= 0 {
+		return
+	}
+
+	d, err := m.BackupDir()
+	if err != nil {
+		logger.Error("🧹 Prune backups: %v", err)
+		return
+	}
+
+	entries, err := os.ReadDir(d)
+	if err != nil {
+		logger.Error("🧹 Prune backups: read dir failed: %v", err)
+		return
+	}
+
+	var names []string
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		n := e.Name()
+		// Stale temp files left behind by an interrupted backup are removed
+		// once they are older than an hour (a backup in progress is kept).
+		if strings.HasPrefix(n, m.cfg.FilenamePrefix+"-") && strings.HasSuffix(n, ".tmp") {
+			if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > time.Hour {
+				p := filepath.Join(d, n)
+				if err := os.Remove(p); err != nil {
+					logger.Error("🧹 Prune backups: failed to remove stale temp file %s: %v", n, err)
+				} else {
+					logger.Debug("🧹 Prune backups: removed stale temp file %s", n)
+				}
+			}
+			continue
+		}
+		if !strings.HasPrefix(n, m.cfg.FilenamePrefix+"_") {
+			continue
+		}
+		if !strings.HasSuffix(n, ".db") && !strings.HasSuffix(n, ".zip") {
+			continue
+		}
+		names = append(names, n)
+	}
+
+	sort.Strings(names)
+	for _, n := range names[:max(0, len(names)-maxKeep)] {
+		p := filepath.Join(d, n)
+		if err := os.Remove(p); err != nil {
+			logger.Error("🧹 Prune backups: failed to remove %s: %v", n, err)
+		} else {
+			logger.Debug("🧹 Prune backups: removed old backup %s", n)
+		}
+	}
 }
 
 // DoRestore copies every table from the attached backup database into the
@@ -73,6 +156,7 @@ func (m *Module) DoRestore(filename string) (BackupFile, error) {
 		return BackupFile{}, err
 	}
 
+	logger.Debug("♻️ DoRestore: restoring from %s", p)
 	attach := fmt.Sprintf(`ATTACH DATABASE '%s' AS restore_db`, strings.ReplaceAll(p, "'", "''"))
 	if err := m.db.Exec(attach).Error; err != nil {
 		return BackupFile{}, fmt.Errorf("attach backup database: %w", err)
@@ -95,11 +179,13 @@ func (m *Module) DoRestore(filename string) (BackupFile, error) {
 	if err := tx.Raw(`SELECT name FROM restore_db.sqlite_master WHERE type = 'table'`).Scan(&tables).Error; err != nil {
 		return BackupFile{}, fmt.Errorf("list backup tables: %w", err)
 	}
+	logger.Debug("♻️ DoRestore: found %d table(s) in backup: %v", len(tables), tables)
 
 	for _, table := range tables {
 		if strings.HasPrefix(table, "sqlite_") {
 			continue
 		}
+		logger.Debug("♻️ DoRestore: copying table %s", table)
 		if err := tx.Exec(fmt.Sprintf(`DELETE FROM "%s"`, table)).Error; err != nil {
 			return BackupFile{}, fmt.Errorf("clear table %s: %w", table, err)
 		}
@@ -119,6 +205,7 @@ func (m *Module) DoRestore(filename string) (BackupFile, error) {
 		return BackupFile{}, fmt.Errorf("commit restore: %w", err)
 	}
 
+	logger.Debug("✅ DoRestore completed: %s", filename)
 	return BackupFile{Filename: filename, Message: "Database restored successfully"}, nil
 }
 
@@ -149,6 +236,7 @@ func (m *Module) ListBackups() ([]BackupFile, error) {
 			Timestamp: info.ModTime().Format(time.RFC3339),
 		})
 	}
+	logger.Debug("📂 ListBackups: found %d backup file(s) in %s", len(backups), d)
 	return backups, nil
 }
 
@@ -164,6 +252,7 @@ func (m *Module) RemoveBackup(encodedName string) error {
 		return err
 	}
 
+	logger.Debug("🗑️ RemoveBackup: deleting %s", p)
 	if err := os.Remove(p); err != nil {
 		if os.IsNotExist(err) {
 			return rest.NewError().NotFound().Summary("Backup file not found: " + filename).Build()

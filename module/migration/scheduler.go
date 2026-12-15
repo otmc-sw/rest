@@ -96,6 +96,7 @@ func (s *BackupScheduler) reload(ctx context.Context) error {
 	}
 
 	enabled := s.kv.Get(ctx, settingsGroup, keyEnabled) == "true"
+	logger.Debug("🔀 Scheduler reload: is_enabled=%v", enabled)
 
 	if !enabled {
 		logger.Info("🌿 Backup scheduler is disabled.")
@@ -140,11 +141,30 @@ func (s *BackupScheduler) executeBackup() {
 	backupFileName := fmt.Sprintf("%s_%s.db", s.filePrefix, now.Format("20060102_150405"))
 	backupFilePath := filepath.Join(s.dir, backupFileName)
 
-	err := s.db.Exec(
-		fmt.Sprintf(`VACUUM INTO '%s'`, strings.ReplaceAll(backupFilePath, "'", "''")),
+	// VACUUM INTO a temp file first, then rename: a failed backup never
+	// leaves a partial .db behind.
+	tmp, err := os.CreateTemp(s.dir, s.filePrefix+"-*.tmp")
+	if err != nil {
+		logger.Error("Scheduled backup failed: create temp file: %v", err)
+		return
+	}
+	tmpPath := tmp.Name()
+	tmp.Close()
+	os.Remove(tmpPath) // VACUUM INTO requires the target to not exist
+
+	logger.Debug("🔀 Scheduled backup target: %s", backupFilePath)
+	err = s.db.Exec(
+		fmt.Sprintf(`VACUUM INTO '%s'`, strings.ReplaceAll(tmpPath, "'", "''")),
 	).Error
 	if err != nil {
+		os.Remove(tmpPath)
 		logger.Error("Scheduled backup failed: VACUUM INTO: %v", err)
+		return
+	}
+
+	if err := os.Rename(tmpPath, backupFilePath); err != nil {
+		os.Remove(tmpPath)
+		logger.Error("Scheduled backup failed: rename backup file: %v", err)
 		return
 	}
 
@@ -175,13 +195,34 @@ func (s *BackupScheduler) cleanupOldBackups(backupDir string) {
 		if entry.IsDir() {
 			continue
 		}
-		backupFiles = append(backupFiles, entry.Name())
+		n := entry.Name()
+		// Stale temp files left behind by an interrupted backup are removed
+		// once they are older than an hour (a backup in progress is kept).
+		if strings.HasPrefix(n, s.filePrefix+"-") && strings.HasSuffix(n, ".tmp") {
+			if info, err := entry.Info(); err == nil && time.Since(info.ModTime()) > time.Hour {
+				if err := os.Remove(filepath.Join(backupDir, n)); err != nil {
+					logger.Error("Cleanup: failed to remove stale temp file %s: %v", n, err)
+				} else {
+					logger.Debug("Cleanup: removed stale temp file %s", n)
+				}
+			}
+			continue
+		}
+		if !strings.HasPrefix(n, s.filePrefix+"_") {
+			continue
+		}
+		if !strings.HasSuffix(n, ".db") && !strings.HasSuffix(n, ".zip") {
+			continue
+		}
+		backupFiles = append(backupFiles, n)
 	}
 
 	if len(backupFiles) <= s.maxBackups {
+		logger.Debug("🧹 Cleanup: %d backup file(s), retention %d - nothing to remove", len(backupFiles), s.maxBackups)
 		return
 	}
 
+	logger.Debug("🧹 Cleanup: %d backup file(s), retention %d", len(backupFiles), s.maxBackups)
 	sort.Strings(backupFiles)
 
 	filesToRemove := backupFiles[:len(backupFiles)-s.maxBackups]
