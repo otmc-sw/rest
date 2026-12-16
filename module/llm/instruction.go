@@ -45,6 +45,34 @@ You are a helpful AI Project Management Assistant. Generate a list of well-struc
 {{request}}
 `
 
+const defaultTestCasePickerTemplate = `## AI Role
+You are a helpful AI QA & Test Management Assistant. Review the list of Jira tickets in a release and the existing test cases in the project.
+
+## Instructions:
+- Review the Jira tickets and match them against existing project test cases.
+- Pick existing test cases that are relevant to the tickets in this release (by their "id").
+- For any ticket requirements not covered by existing test cases, propose new test cases to create.
+- Return ONLY a valid JSON object, without markdown code fences, comments, or extra text, with this exact shape:
+  {
+    "picked_test_ids": ["1", "2"],
+    "new_tests": [
+      {
+        "title": "concise test case title (string)",
+        "description": "detailed test description (string)",
+        "test_type": "one of unit, integration, e2e, manual, performance, security (string)",
+        "priority": "one of low, medium, high, urgent (string)",
+        "precondition": "preconditions if any (string)",
+        "steps": "test steps (string)",
+        "expected_results": "expected outcome (string)"
+      }
+    ]
+  }
+- Preserve the original language of the tickets.
+
+## Input:
+{{request}}
+`
+
 func (m *Module) seedInstructions() {
 	if m.db == nil {
 		return
@@ -57,6 +85,10 @@ func (m *Module) seedInstructions() {
 		{
 			Name:    "Release Tickets Generator",
 			Content: defaultReleaseTicketsGeneratorTemplate,
+		},
+		{
+			Name:    "Test Case Picker",
+			Content: defaultTestCasePickerTemplate,
 		},
 	}
 	for _, inst := range defaults {
