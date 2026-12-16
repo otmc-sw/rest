@@ -157,6 +157,15 @@ func (m *Module) Setup(app *fiber.App, prefix string, mgr *store.Manager) error 
 	m.logger = logger.New(logger.WithFile(m.cfg.LogFile))
 
 	ctx := context.Background()
+	m.kv.SeedDefaults(ctx, "llm", map[string]string{
+		"provider":       "gemini",
+		"gemini_api_key": "NA",
+		"gemini_model":   "gemini-2.5-flash",
+		"ollama_url":     "http://localhost:11434",
+		"ollama_model":   "llama3.1",
+		"groq_model":     "openai/gpt-oss-20b",
+		"groq_api_key":   "NA",
+	})
 	llmConfig, err := m.loadConfig(ctx)
 	if err != nil {
 		m.logger.Warn("Failed to load LLM settings, using defaults: %v", err)

@@ -54,3 +54,13 @@ func (k *KV) Set(ctx context.Context, group, key, value string) {
 		DoUpdates: clause.AssignmentColumns([]string{"value", "updated_at"}),
 	}).Create(&Setting{Group: group, Key: key, Value: value}).Error
 }
+
+// SeedDefaults inserts default settings for group if they do not already exist.
+func (k *KV) SeedDefaults(ctx context.Context, group string, defaults map[string]string) {
+	for key, value := range defaults {
+		_ = k.db.WithContext(ctx).Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "group"}, {Name: "key"}},
+			DoNothing: true,
+		}).Create(&Setting{Group: group, Key: key, Value: value}).Error
+	}
+}

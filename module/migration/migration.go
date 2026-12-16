@@ -136,6 +136,11 @@ func (m *Module) Setup(app *fiber.App, prefix string, mgr *store.Manager) error 
 	m.kv = module.NewKV(m.db)
 
 	ctx := context.Background()
+	m.kv.SeedDefaults(ctx, settingsGroup, map[string]string{
+		keyEnabled:    "false",
+		keySchedule:   defaultSchedule,
+		keyMaxBackups: strconv.Itoa(m.cfg.MaxBackups),
+	})
 	tmpDir, err := m.TempDir()
 	if err != nil {
 		return err
