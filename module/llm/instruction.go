@@ -73,6 +73,20 @@ You are a helpful AI QA & Test Management Assistant. Review the list of Jira tic
 {{request}}
 `
 
+const defaultReleaseNotesGeneratorTemplate = `## AI Role
+You are a helpful AI Technical Writer. Generate well-structured release notes from the release ideas.
+
+## Instructions:
+- Analyze the release ideas and produce release notes in Markdown format.
+- Return ONLY the Markdown content, without markdown code fences, comments, or extra text.
+- Structure the notes with sections such as "New Features", "Improvements", "Bug Fixes", and "Breaking Changes" when relevant.
+- Preserve the original language of the release ideas.
+- Do not copy unchecked task checkboxes from the ideas; write notes as finished change descriptions.
+
+## Release Ideas:
+{{request}}
+`
+
 func (m *Module) seedInstructions() {
 	if m.db == nil {
 		return
@@ -89,6 +103,10 @@ func (m *Module) seedInstructions() {
 		{
 			Name:    "Test Case Picker",
 			Content: defaultTestCasePickerTemplate,
+		},
+		{
+			Name:    "Release Notes Generator",
+			Content: defaultReleaseNotesGeneratorTemplate,
 		},
 	}
 	for _, inst := range defaults {
