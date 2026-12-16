@@ -55,6 +55,7 @@ func (m *Module) Models() []any {
 func (m *Module) Setup(app *fiber.App, prefix string, mgr *store.Manager) error {
 	m.db = mgr.GormDB()
 	m.seedInstructions()
+	m.seedTemplates()
 
 	api := app.Group(prefix)
 	if *m.cfg.RegisterTreeRoutes {

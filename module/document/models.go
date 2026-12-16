@@ -37,8 +37,8 @@ type Document struct {
 // Template is a reusable document template, optionally used to seed new
 // documents or by the LLM formatter.
 type Template struct {
-	ID          uint64    `json:"id" otmc:"primary;auto"`
-	Title       string    `json:"title" otmc:"required;unique"`
+	ID          uint64    `json:"id" gorm:"primaryKey;autoIncrement" otmc:"primary;auto"`
+	Title       string    `json:"title" gorm:"uniqueIndex" otmc:"required;unique"`
 	Content     string    `json:"content"`
 	DocIcon     string    `json:"doc_icon"`
 	Description string    `json:"description"`
