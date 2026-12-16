@@ -50,7 +50,7 @@ type Template struct {
 // Instruction is a named prompt instruction reusable by LLM-powered
 // features (generation, formatting, editing).
 type Instruction struct {
-	ID      uint64 `json:"id" otmc:"primary;auto"`
-	Name    string `json:"name" otmc:"required;unique"`
+	ID      uint64 `json:"id" gorm:"primaryKey;autoIncrement" otmc:"primary;auto"`
+	Name    string `json:"name" gorm:"uniqueIndex" otmc:"required;unique"`
 	Content string `json:"content" otmc:"required"`
 }
