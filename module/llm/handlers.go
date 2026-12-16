@@ -20,13 +20,14 @@ import (
 // Request is the unified body accepted by all LLM endpoints. Each handler
 // reads only the fields relevant to its operation.
 type Request struct {
-	Type        string  `json:"type"`
-	Instruction string  `json:"prompt"`
-	Content     string  `json:"content"`
-	Template    string  `json:"template"`
-	TemplateID  *uint64 `json:"template_id"`
-	DocID       *int64  `json:"doc_id"`
-	Title       *string `json:"title"`
+	Type            string  `json:"type"`
+	Instruction     string  `json:"prompt"`
+	InstructionName string  `json:"instruction"`
+	Content         string  `json:"content"`
+	Template        string  `json:"template"`
+	TemplateID      *uint64 `json:"template_id"`
+	DocID           *int64  `json:"doc_id"`
+	Title           *string `json:"title"`
 }
 
 // Response is the unified body returned by all LLM endpoints.
@@ -108,7 +109,15 @@ func (m *Module) Generate(c *fiber.Ctx) error {
 			m.logger.Info("   Prompt length: %d chars", len(req.Instruction))
 			m.logger.Info("   Prompt preview: %s", preview(req.Instruction, 100))
 
-			promptText := render(m.cfg.GeneratorTemplate, "request", req.Instruction)
+			tmpl := m.cfg.GeneratorTemplate
+			if req.InstructionName != "" {
+				loaded, err := m.loadInstruction(req.InstructionName)
+				if err != nil {
+					return nil, rest.NotFound("Instruction not found", err)
+				}
+				tmpl = loaded
+			}
+			promptText := render(tmpl, "request", req.Instruction)
 
 			m.logger.Info("🚀 Sending document generation request to LLM:")
 			m.logger.Info("   Final prompt: %s", preview(promptText, 800))

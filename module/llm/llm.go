@@ -133,9 +133,9 @@ func New(cfg Config) *Module {
 
 func (m *Module) Name() string { return "llm" }
 
-// Models exposes the shared module_settings table (group "llm") through the
-// generated CRUD API.
-func (m *Module) Models() []any { return []any{&module.Setting{}} }
+// Models exposes the shared module_settings table (group "llm") and
+// instructions table through the generated CRUD API.
+func (m *Module) Models() []any { return []any{&module.Setting{}, &Instruction{}} }
 
 // Client returns the active LLM client, or nil when none could be created.
 func (m *Module) Client() *Client {
@@ -166,6 +166,7 @@ func (m *Module) Setup(app *fiber.App, prefix string, mgr *store.Manager) error 
 		"groq_model":     "openai/gpt-oss-20b",
 		"groq_api_key":   "NA",
 	})
+	m.seedInstructions()
 	llmConfig, err := m.loadConfig(ctx)
 	if err != nil {
 		m.logger.Warn("Failed to load LLM settings, using defaults: %v", err)
