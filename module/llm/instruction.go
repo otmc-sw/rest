@@ -26,6 +26,25 @@ You are a helpful AI Project Management Assistant. Generate a well-structured so
 {{request}}
 `
 
+const defaultReleaseTicketsGeneratorTemplate = `## AI Role
+You are a helpful AI Project Management Assistant. Generate a list of well-structured software tickets from the release ideas.
+
+## Instructions:
+- Analyze the release ideas and produce a JSON array of ticket objects.
+- Return ONLY a valid JSON array, without markdown code fences, comments, or extra text.
+- Each ticket object must use these exact fields:
+  - "title": concise, clear ticket title (string)
+  - "description": detailed ticket description in Markdown format with sections such as Summary or Acceptance Criteria when appropriate (string)
+  - "type": one of "story", "task", "defect", "epic", "subtask" (string)
+  - "priority": one of "important", "high", "medium", "low", "optional" (string)
+  - "estimate_hours": estimated hours as a number (number)
+  - "tags": array of short relevant tag strings (string[])
+- Preserve the original language of the release ideas.
+
+## Release Ideas:
+{{request}}
+`
+
 func (m *Module) seedInstructions() {
 	if m.db == nil {
 		return
@@ -34,6 +53,10 @@ func (m *Module) seedInstructions() {
 		{
 			Name:    "Ticket Generator",
 			Content: defaultTicketGeneratorTemplate,
+		},
+		{
+			Name:    "Release Tickets Generator",
+			Content: defaultReleaseTicketsGeneratorTemplate,
 		},
 	}
 	for _, inst := range defaults {
