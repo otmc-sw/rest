@@ -41,7 +41,9 @@ func (g *GeminiProvider) Generate(ctx context.Context, prompt string) (string, e
 		ctx,
 		g.model,
 		genai.Text(prompt),
-		nil,
+		&genai.GenerateContentConfig{
+			MaxOutputTokens: 8192,
+		},
 	)
 
 	if err != nil {

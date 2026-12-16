@@ -19,9 +19,10 @@ type OllamaProvider struct {
 }
 
 type ollamaRequest struct {
-	Model  string `json:"model"`
-	Prompt string `json:"prompt"`
-	Stream bool   `json:"stream"`
+	Model      string `json:"model"`
+	Prompt     string `json:"prompt"`
+	Stream     bool   `json:"stream"`
+	NumPredict int    `json:"num_predict"`
 }
 
 type ollamaResponse struct {
@@ -38,9 +39,10 @@ func NewOllama(url string, model string) *OllamaProvider {
 func (o *OllamaProvider) Generate(ctx context.Context, prompt string) (string, error) {
 
 	reqBody := ollamaRequest{
-		Model:  o.model,
-		Prompt: prompt,
-		Stream: false,
+		Model:      o.model,
+		Prompt:     prompt,
+		Stream:     false,
+		NumPredict: -1,
 	}
 
 	body, _ := json.Marshal(reqBody)

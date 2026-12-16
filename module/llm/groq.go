@@ -29,6 +29,7 @@ type groqRequest struct {
 	Model       string        `json:"model"`
 	Messages    []groqMessage `json:"messages"`
 	Temperature float64       `json:"temperature"`
+	MaxTokens   int           `json:"max_tokens"`
 }
 
 type groqChoice struct {
@@ -57,6 +58,7 @@ func (g *GroqProvider) Generate(ctx context.Context, prompt string) (string, err
 			},
 		},
 		Temperature: 0.7,
+		MaxTokens:   8192,
 	}
 
 	body, err := json.Marshal(reqBody)

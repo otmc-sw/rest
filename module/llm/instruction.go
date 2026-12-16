@@ -19,6 +19,7 @@ You are a helpful AI Project Management Assistant. Generate a well-structured so
   - "type": one of "story", "task", "defect", "epic", "subtask" (string)
   - "priority": one of "important", "high", "medium", "low", "optional" (string)
   - "status": "open" (string)
+  - "estimate_hours": estimated hours as a number (number)
   - "labels": array of short relevant tag strings (string[])
 - Preserve the original language of the user's request.
 
@@ -36,9 +37,10 @@ You are a helpful AI Project Management Assistant. Generate a list of well-struc
   - "title": concise, clear ticket title (string)
   - "description": detailed ticket description in Markdown format with sections such as Summary or Acceptance Criteria when appropriate (string)
   - "type": one of "story", "task", "defect", "epic", "subtask" (string)
+  - "status": "open" (string)
   - "priority": one of "important", "high", "medium", "low", "optional" (string)
   - "estimate_hours": estimated hours as a number (number)
-  - "tags": array of short relevant tag strings (string[])
+  - "labels": array of short relevant tag strings (string[])
 - Preserve the original language of the release ideas.
 
 ## Release Ideas:
@@ -59,8 +61,9 @@ You are a helpful AI QA & Test Management Assistant. Review the list of Jira tic
       {
         "title": "concise test case title (string)",
         "description": "detailed test description (string)",
-        "test_type": "one of unit, integration, e2e, manual, performance, security (string)",
-        "priority": "one of low, medium, high, urgent (string)",
+        "test_type": "one of Functional, Performance, Security, Compatibility (string)",
+        "priority": "one of optional, low, medium, high, important (string)",
+        "status": "one of not_started, in_progress, success, failure, obsoleted, ignored (string)",
         "precondition": "preconditions if any (string)",
         "steps": "test steps (string)",
         "expected_results": "expected outcome (string)"
