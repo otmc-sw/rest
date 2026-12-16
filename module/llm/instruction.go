@@ -5,7 +5,7 @@
 **/
 package llm
 
-import "time"
+import "github.com/otmc-sw/rest/module"
 
 const defaultTicketGeneratorTemplate = `## AI Role
 You are a helpful AI Project Management Assistant. Generate a well-structured software ticket from the user's idea.
@@ -26,42 +26,28 @@ You are a helpful AI Project Management Assistant. Generate a well-structured so
 {{request}}
 `
 
-// Instruction stores reusable prompt templates in the instructions table.
-type Instruction struct {
-	ID          int64     `json:"id" otmc:"primary;auto"`
-	Name        string    `json:"name" otmc:"required;unique" gorm:"uniqueIndex"`
-	Content     string    `json:"content" otmc:"required"`
-	Description string    `json:"description"`
-	CreatedAt   time.Time `json:"created_at" gorm:"autoCreateTime"`
-	UpdatedAt   time.Time `json:"updated_at" gorm:"autoUpdateTime"`
-}
-
 func (m *Module) seedInstructions() {
 	if m.db == nil {
 		return
 	}
-	defaults := []Instruction{
+	defaults := []module.Instruction{
 		{
-			Name:        "Ticket Generator",
-			Content:     defaultTicketGeneratorTemplate,
-			Description: "Generate a structured software ticket JSON from a user idea.",
+			Name:    "Ticket Generator",
+			Content: defaultTicketGeneratorTemplate,
 		},
 	}
 	for _, inst := range defaults {
-		var existing Instruction
-		if err := m.db.Where("name = ?", inst.Name).First(&existing).Error; err != nil {
+		var existing module.Instruction
+		if err := m.db.Where("name = ?", inst.Name).Limit(1).Find(&existing).Error; err == nil && existing.ID == 0 {
 			m.db.Create(&inst)
 		} else if existing.Content == "" {
-			m.db.Model(&existing).Updates(map[string]any{
-				"content":     inst.Content,
-				"description": inst.Description,
-			})
+			m.db.Model(&existing).Update("content", inst.Content)
 		}
 	}
 }
 
 func (m *Module) loadInstruction(name string) (string, error) {
-	var inst Instruction
+	var inst module.Instruction
 	if err := m.db.Where("name = ?", name).First(&inst).Error; err != nil {
 		return "", err
 	}

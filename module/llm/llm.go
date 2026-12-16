@@ -135,7 +135,7 @@ func (m *Module) Name() string { return "llm" }
 
 // Models exposes the shared module_settings table (group "llm") and
 // instructions table through the generated CRUD API.
-func (m *Module) Models() []any { return []any{&module.Setting{}, &Instruction{}} }
+func (m *Module) Models() []any { return []any{&module.Setting{}, &module.Instruction{}} }
 
 // Client returns the active LLM client, or nil when none could be created.
 func (m *Module) Client() *Client {

@@ -17,7 +17,11 @@
 //	DELETE /documents                   delete all documents
 package document
 
-import "time"
+import (
+	"time"
+
+	"github.com/otmc-sw/rest/module"
+)
 
 // Document is a node in the document tree. ParentID nil marks a root.
 // ProjectID partitions documents per project; 0 means unscoped/global.
@@ -49,8 +53,4 @@ type Template struct {
 
 // Instruction is a named prompt instruction reusable by LLM-powered
 // features (generation, formatting, editing).
-type Instruction struct {
-	ID      uint64 `json:"id" gorm:"primaryKey;autoIncrement" otmc:"primary;auto"`
-	Name    string `json:"name" gorm:"uniqueIndex" otmc:"required;unique"`
-	Content string `json:"content" otmc:"required"`
-}
+type Instruction = module.Instruction
