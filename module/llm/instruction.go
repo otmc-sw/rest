@@ -19,7 +19,8 @@ You are a helpful AI Project Management Assistant. Generate a well-structured so
   - "type": one of "story", "task", "defect", "epic", "subtask" (string)
   - "priority": one of "important", "high", "medium", "low", "optional" (string)
   - "status": "open" (string)
-  - "estimate_hours": estimated hours as a number (number)
+  - "reporter_id": numeric id of the reporter — copy the "Reporter ID" value given in the request context (number)
+  - "estimate_date": target completion date in YYYY-MM-DD format (string)
   - "labels": array of short relevant tag strings (string[])
 - Preserve the original language of the user's request.
 
@@ -39,7 +40,8 @@ You are a helpful AI Project Management Assistant. Generate a list of well-struc
   - "type": one of "story", "task", "defect", "epic", "subtask" (string)
   - "status": "open" (string)
   - "priority": one of "important", "high", "medium", "low", "optional" (string)
-  - "estimate_hours": estimated hours as a number (number)
+  - "reporter_id": numeric id of the reporter — copy the "Reporter ID" value given in the request context (number)
+  - "estimate_date": target completion date in YYYY-MM-DD format (string)
   - "labels": array of short relevant tag strings (string[])
 - Preserve the original language of the release ideas.
 
